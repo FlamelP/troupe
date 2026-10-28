@@ -1,0 +1,515 @@
+"""Troupe: una squadra di agenti AI che trasforma un'idea in un video con Higgsfield.
+
+Uso:
+    python studio.py                 # chiede l'idea e parte
+    python studio.py --riprendi output/mio-progetto   # riparte da un progetto salvato
+"""
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).with_name(".env"))
+except ImportError:
+    pass
+
+# ---------------------------------------------------------------------------
+# Modello linguistico (Claude o OpenAI, scelto in base alla chiave presente)
+# ---------------------------------------------------------------------------
+
+CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL", "claude-opus-5-5")
+OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL", "gpt-5")
+
+
+def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -> str:
+    """Le immagini (jpeg) servono al controllo qualità, che guarda i fotogrammi delle clip."""
+    foto = [base64.b64encode(p.read_bytes()).decode() for p in immagini]
+
+    if os.getenv("ANTHROPIC_API_KEY"):
+        import anthropic
+
+        contenuto = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": f}} for f in foto]
+        contenuto.append({"type": "text", "text": messaggio})
+        risposta = anthropic.Anthropic().messages.create(
+            model=CLAUDE_MODEL,
+            max_tokens=16000,
+            system=sistema,
+            messages=[{"role": "user", "content": contenuto}],
+        )
+        return "".join(b.text for b in risposta.content if b.type == "text")
+
+    if os.getenv("OPENAI_API_KEY"):
+        from openai import OpenAI
+
+        contenuto = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{f}"}} for f in foto]
+        contenuto.append({"type": "text", "text": messaggio})
+        risposta = OpenAI().chat.completions.create(
+            model=OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": sistema},
+                {"role": "user", "content": contenuto},
+            ],
+        )
+        return risposta.choices[0].message.content
+
+    sys.exit("Manca la chiave: imposta ANTHROPIC_API_KEY oppure OPENAI_API_KEY (vedi .env.example).")
+
+
+def estrai_json(testo: str):
+    """I modelli a volte avvolgono il JSON in ```json ... ```: lo ripuliamo."""
+    blocco = re.search(r"```(?:json)?\s*(.*?)```", testo, re.DOTALL)
+    if blocco:
+        testo = blocco.group(1)
+    inizio = min((i for i in (testo.find("{"), testo.find("[")) if i != -1), default=0)
+    return json.loads(testo[inizio:])
+
+
+# ---------------------------------------------------------------------------
+# Gli agenti della troupe
+# ---------------------------------------------------------------------------
+
+REGOLE_COMUNI = """Lavori in una troupe che prepara un video generato con AI (Higgsfield).
+Ricevi la "bibbia di produzione" in JSON con il lavoro dei colleghi che ti precedono.
+Rispetta le loro scelte, aggiungi solo la tua parte e rispondi SOLO con JSON valido, senza commenti.
+Scrivi i contenuti in italiano, tranne dove ti viene chiesto l'inglese."""
+
+# "sostituisce": chiavi della bibbia che l'agente può riscrivere (revisori come script doctor e continuity).
+AGENTI = [
+    {
+        "chiave": "sceneggiatura",
+        "nome": "Sceneggiatore",
+        "compito": """Scrivi la storia divisa in scene, adatta alla durata richiesta.
+Video brevi: un'idea forte, un gancio nei primi secondi, un finale che resta in testa.
+Formato: {"personaggi": [{"nome": "", "ruolo": "", "carattere": ""}],
+"scene": [{"numero": 1, "luogo": "", "momento": "", "cosa_succede": ""}]}""",
+    },
+    {
+        "chiave": "dialoghi",
+        "nome": "Dialoghista",
+        "compito": """Scrivi i dialoghi e l'eventuale voce narrante. Battute brevi: ogni clip dura pochi secondi.
+Se il video funziona meglio senza parole, restituisci una lista vuota.
+Formato: {"battute": [{"scena": 1, "personaggio": "", "battuta": "", "tono": ""}]}""",
+    },
+    {
+        "chiave": "script_doctor",
+        "nome": "Script doctor",
+        "sostituisce": ["sceneggiatura", "dialoghi"],
+        "compito": """Rileggi sceneggiatura e dialoghi con occhio critico: buchi di trama, ritmo lento,
+gancio debole, finale piatto, battute troppo lunghe per clip di pochi secondi, durata non rispettata.
+Correggi i problemi e restituisci le versioni COMPLETE di sceneggiatura e dialoghi
+(identiche se vanno già bene), più le note su cosa hai cambiato e perché.
+Formato: {"note": [""], "sceneggiatura": {...stesso formato...}, "dialoghi": {...stesso formato...}}""",
+    },
+    {
+        "chiave": "casting",
+        "nome": "Casting e character designer",
+        "compito": """Per ogni personaggio crea una scheda visiva FISSA che verrà copiata identica in ogni
+prompt, così il modello video lo disegna sempre uguale. Sii specifico e misurabile: età, etnia, forma del viso,
+occhi, capelli (colore, lunghezza, taglio), corporatura, altezza, segni particolari. Niente somiglianze
+con persone reali. La scheda in inglese, il resto in italiano.
+Formato: {"personaggi": [{"nome": "", "scheda_visiva_en": "", "recitazione": "come si muove e si esprime"}]}""",
+    },
+    {
+        "chiave": "art_department",
+        "nome": "Scenografo e costumista",
+        "compito": """Definisci gli ambienti di ogni scena e i costumi dei personaggi (con trucco e acconciatura).
+I costumi restano identici per tutto il film, salvo cambi voluti dalla storia. Niente marchi o loghi reali.
+Descrizioni in inglese, pronte da inserire nei prompt.
+Formato: {"ambienti": [{"scena": 1, "ambiente_en": ""}],
+"costumi": [{"personaggio": "", "scene": "tutte", "costume_en": ""}]}""",
+    },
+    {
+        "chiave": "regia",
+        "nome": "Regista",
+        "compito": """Dividi il film in inquadrature da 5 a 10 secondi: è il limite dei modelli video.
+La somma delle durate deve rispettare la durata del brief. Una sola azione chiara per inquadratura:
+i modelli video sbagliano quando succedono troppe cose. Indica anche cosa recita il personaggio.
+Formato: {"inquadrature": [{"numero": 1, "scena": 1, "durata_secondi": 5, "piano": "",
+"movimento_camera": "", "azione": "", "recitazione": "", "battuta": ""}]}""",
+    },
+    {
+        "chiave": "fotografia",
+        "nome": "Direttore della fotografia",
+        "compito": """Definisci lo stile visivo del film, il color grading e, per ogni inquadratura, ottica e composizione.
+Formato: {"stile_generale": "", "palette": "", "pellicola_o_look": "", "color_grading": "",
+"inquadrature": [{"numero": 1, "ottica": "", "composizione": "", "profondita_di_campo": ""}]}""",
+    },
+    {
+        "chiave": "luci",
+        "nome": "Capo elettricista (luci)",
+        "compito": """Progetta l'illuminazione: schema generale e luce di ogni inquadratura
+(sorgenti, direzione, durezza, temperatura colore, atmosfera).
+Formato: {"schema_generale": "", "inquadrature": [{"numero": 1, "luce": ""}]}""",
+    },
+    {
+        "chiave": "prompt",
+        "nome": "Prompt engineer",
+        "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per Higgsfield.
+Ogni prompt è autosufficiente e segue quest'ordine: inquadratura e movimento di camera; soggetto con la
+scheda_visiva_en COMPLETA del casting e il costume_en; azione e recitazione; ambiente_en; luce; ottica,
+look, palette. Massimo ~120 parole. Niente nomi propri dei personaggi (descrivili), niente persone reali,
+marchi, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
+Se c'è una battuta, indica chi parla e cosa dice tra virgolette.
+Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}""",
+    },
+    {
+        "chiave": "continuity",
+        "nome": "Segretaria di edizione (continuity)",
+        "sostituisce": ["prompt"],
+        "compito": """Controlla i prompt finali uno dopo l'altro come se fossero già montati: stessi volti,
+stessi costumi, stessi oggetti, luce coerente con l'ora del giorno, raccordi di posizione e di direzione
+dello sguardo tra un'inquadratura e la successiva. Controlla che ogni prompt contenga la scheda visiva
+completa di chi compare e che la somma delle durate rispetti il brief.
+Restituisci i prompt COMPLETI corretti (identici se vanno già bene) e le note sugli errori trovati.
+Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}}""",
+    },
+]
+
+
+def esegui_agente(agente: dict, bibbia: dict, nota: str = "") -> None:
+    print(f"  🎬 {agente['nome']} al lavoro...")
+    messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(bibbia, ensure_ascii=False, indent=2)
+    if nota:
+        messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
+    sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
+    risultato = estrai_json(chiedi_al_modello(sistema, messaggio))
+    for chiave in agente.get("sostituisce", []):
+        if chiave in risultato:
+            bibbia[chiave] = risultato.pop(chiave)
+    bibbia[agente["chiave"]] = risultato
+
+
+def produttore(idea: str) -> dict:
+    """Fa qualche domanda all'utente e fissa il brief."""
+    sistema = REGOLE_COMUNI + """
+Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
+(durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Formato: {"domande": ["..."]}"""
+    domande = estrai_json(chiedi_al_modello(sistema, idea)).get("domande", [])
+
+    risposte = []
+    for domanda in domande:
+        risposta = input(f"\n🎩 Produttore: {domanda}\n> ")
+        risposte.append(f"D: {domanda}\nR: {risposta}")
+
+    sistema = REGOLE_COMUNI + """
+Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se l'utente non ha indicato durata o formato,
+scegli tu (default: 30 secondi, 16:9).
+Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9",
+"tono": "", "pubblico": "", "piattaforma": "", "riferimenti_visivi": ""}"""
+    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n" + "\n".join(risposte)))
+
+
+# ---------------------------------------------------------------------------
+# Script leggibile per l'approvazione
+# ---------------------------------------------------------------------------
+
+
+def script_markdown(b: dict) -> str:
+    br = b["brief"]
+    righe = [f"# {br.get('titolo', 'Senza titolo')}", "", f"_{br.get('logline', '')}_", "",
+             f"**Durata:** {br.get('durata_secondi')}s · **Formato:** {br.get('formato')} · **Tono:** {br.get('tono')}", ""]
+
+    schede = {p["nome"]: p for p in b["casting"]["personaggi"]}
+    costumi = {}
+    for c in b["art_department"].get("costumi", []):
+        costumi.setdefault(c["personaggio"], []).append(f"{c['costume_en']} _(scene: {c.get('scene', 'tutte')})_")
+    righe += ["## Personaggi"]
+    for p in b["sceneggiatura"]["personaggi"]:
+        scheda = schede.get(p["nome"], {})
+        righe.append(f"- **{p['nome']}**, {p.get('ruolo', '')}: {p.get('carattere', '')}")
+        righe.append(f"  - Aspetto: {scheda.get('scheda_visiva_en', '')}")
+        righe.append(f"  - Recitazione: {scheda.get('recitazione', '')}")
+        for costume in costumi.get(p["nome"], []):
+            righe.append(f"  - Costume: {costume}")
+
+    ambienti = {a["scena"]: a["ambiente_en"] for a in b["art_department"].get("ambienti", [])}
+    righe += ["", "## Scene"]
+    for s in b["sceneggiatura"]["scene"]:
+        righe.append(f"**{s['numero']}. {s['luogo']} — {s['momento']}**  \n{s['cosa_succede']}  \n_Ambiente: {ambienti.get(s['numero'], '')}_")
+
+    battute = b["dialoghi"].get("battute", [])
+    if battute:
+        righe += ["", "## Dialoghi"]
+        righe += [f"- (scena {d['scena']}) **{d['personaggio']}** _{d.get('tono', '')}_: \"{d['battuta']}\"" for d in battute]
+
+    f = b["fotografia"]
+    righe += ["", "## Look", f"- **Stile:** {f.get('stile_generale')}", f"- **Palette:** {f.get('palette')}",
+              f"- **Look:** {f.get('pellicola_o_look')}", f"- **Grading:** {f.get('color_grading')}",
+              f"- **Luci:** {b['luci'].get('schema_generale')}"]
+
+    luci = {i["numero"]: i["luce"] for i in b["luci"]["inquadrature"]}
+    prompt = {i["numero"]: i["prompt"] for i in b["prompt"]["inquadrature"]}
+    righe += ["", "## Inquadrature"]
+    for i in b["regia"]["inquadrature"]:
+        n = i["numero"]
+        righe.append(f"### #{n} · scena {i['scena']} · {i['durata_secondi']}s")
+        righe.append(f"{i['piano']}, {i['movimento_camera']}: {i['azione']}")
+        if i.get("recitazione"):
+            righe.append(f"_Recitazione: {i['recitazione']}_")
+        if i.get("battuta"):
+            righe.append(f"> {i['battuta']}")
+        righe.append(f"- **Luce:** {luci.get(n, '')}")
+        righe.append(f"- **Prompt Higgsfield:** `{prompt.get(n, '')}`")
+        righe.append("")
+
+    for chiave, titolo in (("script_doctor", "Note dello script doctor"), ("continuity", "Note di continuity")):
+        note = b.get(chiave, {}).get("note", [])
+        if note:
+            righe += [f"## {titolo}"] + [f"- {n}" for n in note] + [""]
+    return "\n".join(righe)
+
+
+# ---------------------------------------------------------------------------
+# Higgsfield
+# ---------------------------------------------------------------------------
+
+HF_MODELLO_VIDEO = os.getenv("HIGGSFIELD_VIDEO_MODEL", "")
+HF_MODELLO_IMMAGINI = os.getenv("HIGGSFIELD_IMAGE_MODEL", "bytedance/seedream/v4/text-to-image")
+CREDITI_PER_SECONDO = float(os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO", "0"))
+RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI", "1"))
+
+
+def higgsfield_configurato() -> bool:
+    return bool(os.getenv("HF_KEY") or os.getenv("HF_API_KEY"))
+
+
+def trova_url(risultato, estensioni: str, chiavi: tuple[str, ...]) -> str | None:
+    """La forma della risposta cambia tra modelli: cerchiamo il primo URL del tipo giusto."""
+    if isinstance(risultato, dict):
+        for chiave in chiavi:
+            if chiave in risultato:
+                trovato = trova_url(risultato[chiave], estensioni, chiavi)
+                if trovato:
+                    return trovato
+        valori = risultato.values()
+    elif isinstance(risultato, list):
+        valori = risultato
+    else:
+        return risultato if isinstance(risultato, str) and re.search(rf"\.({estensioni})(\?|$)", risultato) else None
+    for v in valori:
+        trovato = trova_url(v, estensioni, chiavi)
+        if trovato:
+            return trovato
+    if isinstance(risultato, dict) and isinstance(risultato.get("url"), str):
+        return risultato["url"]
+    return None
+
+
+def genera_su_higgsfield(modello: str, argomenti: dict, file: Path, estensioni: str, chiavi: tuple[str, ...]) -> bool:
+    import higgsfield_client
+
+    risultato = higgsfield_client.subscribe(
+        modello, arguments=argomenti, on_queue_update=lambda stato: print(f"   … {type(stato).__name__}")
+    )
+    url = trova_url(risultato, estensioni, chiavi)
+    if not url:
+        risposta = file.with_name(f"risposta_{file.stem}.json")
+        risposta.write_text(json.dumps(risultato, indent=2, default=str))
+        print(f"   ⚠️  Non trovo l'URL nella risposta: salvata in {risposta.name}")
+        return False
+    urllib.request.urlretrieve(url, file)
+    return True
+
+
+def genera_storyboard(bibbia: dict, cartella: Path) -> None:
+    """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona."""
+    if not higgsfield_configurato():
+        print("ℹ️  Per lo storyboard serve HF_KEY nel file .env.")
+        return
+    formato = bibbia["brief"].get("formato", "16:9")
+    for i in bibbia["prompt"]["inquadrature"]:
+        print(f"\n🖼️  Storyboard #{i['numero']}...")
+        file = cartella / f"storyboard_{i['numero']:02d}.jpg"
+        if genera_su_higgsfield(HF_MODELLO_IMMAGINI, {"prompt": i["prompt"], "aspect_ratio": formato},
+                                file, "jpe?g|png|webp", ("images", "image")):
+            print(f"   ✅ {file.name}")
+    print(f"\n📁 Storyboard in {cartella}")
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(cartella)])
+
+
+def budget_ok(bibbia: dict) -> bool:
+    inquadrature = bibbia["prompt"]["inquadrature"]
+    secondi = sum(i["durata_secondi"] for i in inquadrature)
+    print(f"\n💰 Budget: {len(inquadrature)} clip, {secondi} secondi di video.")
+    if CREDITI_PER_SECONDO:
+        stima = secondi * CREDITI_PER_SECONDO
+        print(f"   Stima: ~{stima:.0f} crediti, fino a ~{stima * (1 + RITENTATIVI):.0f} se il controllo qualità rigenera tutto.")
+    else:
+        print("   (Imposta HIGGSFIELD_CREDITI_PER_SECONDO nel .env per avere una stima dei crediti.)")
+    return input("Procedo con la generazione? [s/n] > ").strip().lower() == "s"
+
+
+def estrai_fotogrammi(clip: Path, cartella: Path) -> list[Path]:
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(clip), "-vf", "fps=1/2,scale=768:-2",
+                    "-frames:v", "4", str(cartella / "f_%d.jpg")], check=True)
+    return sorted(cartella.glob("f_*.jpg"))
+
+
+def controllo_qualita(clip: Path, inquadratura: dict, bibbia: dict) -> dict:
+    """Guarda alcuni fotogrammi della clip e dice se è da rifare, proponendo un prompt corretto."""
+    sistema = """Sei il controllo qualità di una troupe che genera video con AI. Ricevi alcuni fotogrammi di una
+clip, il prompt usato e le schede dei personaggi. Boccia la clip solo per difetti seri: volti o corpi deformati,
+mani sbagliate, personaggio diverso dalla scheda, azione non rispettata, testo illeggibile o artefatti evidenti.
+Se la bocci, riscrivi il prompt (in inglese) per evitare il problema.
+Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
+    messaggio = (f"PROMPT USATO:\n{inquadratura['prompt']}\n\nSCHEDE PERSONAGGI:\n"
+                 + json.dumps(bibbia["casting"]["personaggi"], ensure_ascii=False, indent=2))
+    with tempfile.TemporaryDirectory() as tmp:
+        fotogrammi = estrai_fotogrammi(clip, Path(tmp))
+        if not fotogrammi:
+            return {"ok": True, "problemi": ["nessun fotogramma estratto, controllo saltato"]}
+        return estrai_json(chiedi_al_modello(sistema, messaggio, fotogrammi))
+
+
+def genera_video(bibbia: dict, cartella: Path, prova: bool) -> None:
+    inquadrature = bibbia["prompt"]["inquadrature"]
+    formato = bibbia["brief"].get("formato", "16:9")
+
+    if prova:
+        print("\n🧪 Modalità prova: nessuna chiamata a Higgsfield, nessun credito consumato.")
+        for i in inquadrature:
+            print(f"\n#{i['numero']} ({i['durata_secondi']}s, {formato})\n{i['prompt']}")
+        return
+
+    if not budget_ok(bibbia):
+        print("Generazione annullata: il progetto resta salvato, puoi riprenderlo con --riprendi.")
+        return
+
+    qc_attivo = bool(shutil.which("ffmpeg"))
+    if not qc_attivo:
+        print("ℹ️  Senza ffmpeg salto il controllo qualità (brew install ffmpeg).")
+
+    clip, rapporto = [], []
+    for i in inquadrature:
+        prompt = i["prompt"]
+        file = cartella / f"clip_{i['numero']:02d}.mp4"
+        for tentativo in range(1 + RITENTATIVI):
+            print(f"\n🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
+            argomenti = {"prompt": prompt, "aspect_ratio": formato, "duration": i["durata_secondi"]}
+            if not genera_su_higgsfield(HF_MODELLO_VIDEO, argomenti, file, "mp4|mov|webm", ("video", "videos")):
+                break
+            print(f"   ✅ {file.name}")
+            if not qc_attivo:
+                break
+            print("   🔍 Controllo qualità...")
+            esito = controllo_qualita(file, {**i, "prompt": prompt}, bibbia)
+            rapporto.append({"inquadratura": i["numero"], "tentativo": tentativo + 1, "prompt": prompt, **esito})
+            if esito.get("ok"):
+                print("   👍 Approvata")
+                break
+            print("   👎 " + "; ".join(esito.get("problemi", [])))
+            prompt = esito.get("prompt_corretto") or prompt
+        if file.exists():
+            clip.append(file)
+
+    if rapporto:
+        (cartella / "controllo_qualita.json").write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
+    monta(clip, cartella)
+
+
+def monta(clip: list[Path], cartella: Path) -> None:
+    if len(clip) < 2:
+        return
+    if not shutil.which("ffmpeg"):
+        print("\nℹ️  Installa ffmpeg (brew install ffmpeg) per unire le clip in automatico.")
+        return
+    lista = cartella / "clip.txt"
+    lista.write_text("".join(f"file '{c.name}'\n" for c in clip))
+    finale = cartella / "film.mp4"
+    # Ricodifica: clip di modelli diversi possono avere codec/fps differenti.
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+                    "-c:v", "libx264", "-c:a", "aac", str(finale)], check=True)
+    print(f"\n🎞️  Film montato: {finale}")
+
+
+# ---------------------------------------------------------------------------
+# Flusso principale
+# ---------------------------------------------------------------------------
+
+
+def salva(bibbia: dict, cartella: Path) -> None:
+    cartella.mkdir(parents=True, exist_ok=True)
+    (cartella / "bibbia.json").write_text(json.dumps(bibbia, ensure_ascii=False, indent=2))
+    (cartella / "script.md").write_text(script_markdown(bibbia))
+
+
+def nome_cartella(titolo: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", titolo.lower()).strip("-") or "progetto"
+
+
+def ciclo_approvazione(bibbia: dict, cartella: Path) -> bool:
+    while True:
+        print("\n" + "=" * 70 + "\n" + script_markdown(bibbia) + "\n" + "=" * 70)
+        print(f"\n📄 Script salvato in {cartella / 'script.md'}")
+        print("\n[a] approva e genera   [m] chiedi una modifica   [s] storyboard (immagini di prova)"
+              "   [q] esci (il progetto resta salvato)")
+        scelta = input("> ").strip().lower()
+
+        if scelta == "a":
+            return True
+        if scelta == "q":
+            return False
+        if scelta == "s":
+            genera_storyboard(bibbia, cartella)
+            input("\nGuarda le immagini, poi premi Invio per tornare allo script...")
+        if scelta == "m":
+            for n, agente in enumerate(AGENTI, 1):
+                print(f"  {n}. {agente['nome']}")
+            try:
+                da = int(input("A chi la chiedi? (numero) > ")) - 1
+                assert 0 <= da < len(AGENTI)
+            except (ValueError, AssertionError):
+                print("Numero non valido.")
+                continue
+            nota = input("Cosa vuoi cambiare? > ")
+            # Chi viene dopo deve adeguarsi alla modifica: rifacciamo la catena da lì in poi.
+            esegui_agente(AGENTI[da], bibbia, nota)
+            for agente in AGENTI[da + 1:]:
+                esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}")
+            salva(bibbia, cartella)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Troupe di agenti AI per video Higgsfield")
+    parser.add_argument("--riprendi", type=Path, help="cartella di un progetto già salvato")
+    parser.add_argument("--prova", action="store_true", help="non chiama Higgsfield, stampa solo i prompt")
+    args = parser.parse_args()
+
+    prova = args.prova or not higgsfield_configurato() or not HF_MODELLO_VIDEO
+    if prova and not args.prova:
+        print("ℹ️  Higgsfield non configurato (HF_KEY / HIGGSFIELD_VIDEO_MODEL): uso la modalità prova.")
+
+    if args.riprendi:
+        cartella = args.riprendi
+        bibbia = json.loads((cartella / "bibbia.json").read_text())
+    else:
+        idea = input("💡 Raccontami la tua idea per il video:\n> ")
+        print("\n🎩 Il produttore studia l'idea...")
+        bibbia = {"idea": idea, "brief": produttore(idea)}
+        cartella = Path("output") / nome_cartella(bibbia["brief"].get("titolo", "progetto"))
+        print("\n👥 La troupe si mette al lavoro:")
+        for agente in AGENTI:
+            esegui_agente(agente, bibbia)
+        salva(bibbia, cartella)
+
+    if ciclo_approvazione(bibbia, cartella):
+        genera_video(bibbia, cartella, prova)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nCiak, si chiude. 👋")
