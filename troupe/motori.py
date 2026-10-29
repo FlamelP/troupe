@@ -283,7 +283,6 @@ class HiggsfieldAbbonamento(Motore):
     id = "higgsfield-abbonamento"
     nome = "Higgsfield · abbonamento"
     descrizione = "Con il tuo account e i crediti del piano, tramite il programma ufficiale di Higgsfield."
-    STATI_FALLITI = {"failed", "error", "nsfw", "canceled", "cancelled", "rejected"}
     _stato_cache: tuple[float, dict] | None = None
     _costi: dict = {}
 
@@ -398,39 +397,47 @@ class HiggsfieldAbbonamento(Motore):
                 return None
         return self._costi[chiave]
 
+    # Stati finali senza risultato, con la spiegazione per l'utente.
+    SPIEGAZIONI = {
+        "ip_detected": "Higgsfield l'ha bloccata per possibile violazione di diritti d'autore (personaggi, marchi o volti famosi "
+                       "nel prompt o nelle foto di riferimento). Togli quei riferimenti e riprova.",
+        "nsfw": "Higgsfield l'ha bloccata come contenuto non adatto. Riformula il prompt.",
+    }
+
     @staticmethod
-    def _id_lavoro(risposta) -> str | None:
-        if isinstance(risposta, dict):
-            if isinstance(risposta.get("id"), str):
-                return risposta["id"]
-            risposta = list(risposta.values())
-        for voce in risposta if isinstance(risposta, list) else []:
-            trovato = HiggsfieldAbbonamento._id_lavoro(voce)
-            if trovato:
-                return trovato
-        return None
+    def _cerca(dato, chiave: str) -> list:
+        """Tutti i valori di `chiave` in una risposta JSON annidata (lavori singoli o gruppi di lavori)."""
+        if isinstance(dato, dict):
+            trovati = [dato[chiave]] if dato.get(chiave) else []
+            return trovati + [v for valore in dato.values() for v in HiggsfieldAbbonamento._cerca(valore, chiave)]
+        if isinstance(dato, list):
+            return [v for voce in dato for v in HiggsfieldAbbonamento._cerca(voce, chiave)]
+        return []
 
     def _genera(self, id_modello: str, argomenti: list[str], file: Path, log, attesa_max: int) -> bool:
-        lavoro = self._id_lavoro(self._esegui("generate", "create", id_modello, *argomenti, attesa=300))
-        if not lavoro:
-            log("   ⚠️  Higgsfield non ha restituito il numero del lavoro")
+        # --wait: è il programma di Higgsfield ad aspettare la fine del lavoro e a darci l'indirizzo del risultato.
+        log("   … in lavorazione su Higgsfield")
+        try:
+            risposta = self._esegui("generate", "create", id_modello, *argomenti, "--wait",
+                                    "--wait-timeout", f"{attesa_max // 60}m", "--wait-interval", "5s", attesa=attesa_max + 60)
+        except subprocess.TimeoutExpired:
+            log("   ⚠️  Troppo tempo d'attesa: il lavoro continua su Higgsfield, lo trovi tra le tue generazioni")
             return False
-        HiggsfieldAbbonamento._stato_cache = None  # i crediti sono cambiati
-        ultimo, fine = None, time.time() + attesa_max
-        while time.time() < fine:
-            dettagli = self._esegui("generate", "get", lavoro, attesa=60)
-            stato = str(dettagli.get("status", "")).lower()
-            if stato != ultimo:
-                log(f"   … {stato or 'in coda'}")
-                ultimo = stato
-            if stato == "completed" and dettagli.get("result_url"):
-                scarica_file(dettagli["result_url"], file)
-                return True
-            if stato in self.STATI_FALLITI:
-                log(f"   ⚠️  Higgsfield ha risposto «{stato}»")
-                return False
-            time.sleep(5)
-        log("   ⚠️  Troppo tempo d'attesa: il lavoro continua su Higgsfield, lo trovi tra le tue generazioni")
+        except RuntimeError as e:
+            # con --wait un lavoro bloccato dai filtri finisce qui: il motivo è nel messaggio
+            spiegazione = next((testo for stato, testo in self.SPIEGAZIONI.items() if stato in str(e).lower()), "")
+            log(f"   ⚠️  Higgsfield ha rifiutato la richiesta: {e}. {spiegazione}".rstrip())
+            return False
+        finally:
+            HiggsfieldAbbonamento._stato_cache = None  # i crediti sono cambiati
+        indirizzi = [u for u in self._cerca(risposta, "result_url") if isinstance(u, str)]
+        if indirizzi:
+            scarica_file(indirizzi[0], file)
+            return True
+        stato = next((str(s).lower() for s in self._cerca(risposta, "status")), "sconosciuto")
+        log(f"   ⚠️  Nessun risultato (stato «{stato}»). {self.SPIEGAZIONI.get(stato, '')}".rstrip())
+        risposta_file = file.with_name(f"risposta_{file.stem}.json")
+        risposta_file.write_text(json.dumps(risposta, indent=2, default=str))
         return False
 
     def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:

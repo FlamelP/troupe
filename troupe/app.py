@@ -5,6 +5,7 @@ Uso:
 """
 
 import base64
+import copy
 import json
 import os
 import re
@@ -435,16 +436,34 @@ def modifica(progetto: str, corpo: Modifica):
     bibbia, c = carica(progetto), cartella(progetto)
 
     def lavoro_modifica(lavoro):
-        da = corpo.agente
+        prima = copy.deepcopy(bibbia)
+        versione = studio.salva_versione(bibbia, c)
+        da, motivo = corpo.agente, ""
         if da < 0:
             lavoro["agente"] = 0
             studio.log("🎩 Il produttore legge la richiesta…")
             da, motivo = studio.scegli_agente(corpo.nota, bibbia)
             studio.log(f"🎩 La affida a: {studio.AGENTI[da]['nome']}. {motivo}")
         studio.lavora_troupe(bibbia, da, corpo.nota, on_agente=lambda n: lavoro.update(agente=n + 1), cartella=c)
+        # Cosa è cambiato davvero: la pagina lo evidenzia e permette di annullare.
+        bibbia["ultima_modifica"] = {"quando": time.time(), "richiesta": corpo.nota, "affidata_a": studio.AGENTI[da]["nome"],
+                                     "motivo": motivo, "versione": versione, **studio.confronta(prima, bibbia)}
         studio.salva(bibbia, c)
 
     return avvia_lavoro("troupe", progetto, lavoro_modifica)
+
+
+@app.post("/api/progetti/{progetto}/annulla")
+def annulla_modifica(progetto: str):
+    """Torna alla versione salvata prima dell'ultima modifica della troupe."""
+    libero(progetto)
+    c, bibbia = cartella(progetto), carica(progetto)
+    ultima = bibbia.get("ultima_modifica")
+    file = c / "versioni" / Path(ultima["versione"]).name if ultima else None
+    if not file or not file.exists():
+        raise HTTPException(400, "Non c'è una modifica da annullare.")
+    studio.salva(json.loads(file.read_text()), c)
+    return dettaglio_progetto(progetto)
 
 
 @app.post("/api/progetti/{progetto}/riprendi")
@@ -549,14 +568,16 @@ def richiedi_motore(serve_modello_video: bool):
 def storyboard(progetto: str, corpo: Scelta = Scelta()):
     richiedi_motore(False)
     bibbia, c = carica(progetto), cartella(progetto)
-    return avvia_lavoro("storyboard", progetto, lambda _: studio.genera_storyboard(bibbia, c, corpo.numeri))
+    return avvia_lavoro("storyboard", progetto, lambda lavoro: lavoro.update(richiesti=len(studio.scelte(bibbia, corpo.numeri)),
+                                                         fatti=studio.genera_storyboard(bibbia, c, corpo.numeri)))
 
 
 @app.post("/api/progetti/{progetto}/genera")
 def genera(progetto: str, corpo: Scelta = Scelta()):
     richiedi_motore(True)
     bibbia, c = carica(progetto), cartella(progetto)
-    return avvia_lavoro("video", progetto, lambda _: studio.genera_video(bibbia, c, corpo.numeri))
+    return avvia_lavoro("video", progetto, lambda lavoro: lavoro.update(richiesti=len(studio.scelte(bibbia, corpo.numeri)),
+                                                         fatti=studio.genera_video(bibbia, c, corpo.numeri)))
 
 
 @app.post("/api/progetti/{progetto}/stima")

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import consumi
@@ -255,7 +256,8 @@ Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}"""
 stessi costumi, stessi oggetti, luce coerente con l'ora del giorno, raccordi di posizione e di direzione
 dello sguardo tra un'inquadratura e la successiva. Controlla che ogni prompt contenga la scheda visiva
 completa di chi compare e che la somma delle durate rispetti il brief.
-Restituisci i prompt COMPLETI corretti (identici se vanno già bene) e le note sugli errori trovati.
+Restituisci i prompt COMPLETI corretti (identici se vanno già bene), sempre IN INGLESE anche se li trovi
+in un'altra lingua, e le note (in italiano) sugli errori trovati.
 Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}}""",
     },
 ]
@@ -343,7 +345,8 @@ def contesto_cliente(impostazioni: dict | None, materiali: list[dict] | None) ->
 
 def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | None = None) -> None:
     log(f"🎬 {agente['nome']} al lavoro...")
-    messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(bibbia, ensure_ascii=False, indent=2)
+    lavoro = {k: v for k, v in bibbia.items() if k != "ultima_modifica"}  # la cronologia non serve agli agenti
+    messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(lavoro, ensure_ascii=False, indent=2)
 
     immagini, didascalie = [], []
     for voce in bibbia.get("materiali", []):
@@ -532,11 +535,37 @@ def configurazione() -> dict:
     }
 
 
-def riferimenti_visivi(bibbia: dict, cartella: Path, massimo: int = 4) -> list[Path]:
-    """Le foto di personaggi e prodotto caricate dal cliente, da passare ai modelli che le accettano."""
-    foto = [immagine_per_agenti(cartella, v) for v in bibbia.get("materiali", [])
-            if v["tipo"] == "immagine" and v["uso"] in ("personaggio", "prodotto")]
+def testo_inquadratura(bibbia: dict, numero: int) -> str:
+    """Tutto quello che si sa di un'inquadratura (regia e prompt), per capire chi ci compare."""
+    regia = next((i for i in bibbia.get("regia", {}).get("inquadrature", []) if i["numero"] == numero), {})
+    prompt = next((i for i in bibbia.get("prompt", {}).get("inquadrature", []) if i["numero"] == numero), {})
+    return " ".join(str(regia.get(k, "")) for k in ("azione", "battuta", "recitazione")) + " " + prompt.get("prompt", "")
+
+
+def riferimenti_visivi(bibbia: dict, cartella: Path, numero: int | None = None, massimo: int = 4) -> list[Path]:
+    """Le foto caricate dal cliente da passare al motore: il prodotto sempre, i personaggi solo se compaiono
+    nell'inquadratura. Il personaggio di una foto si riconosce dal nome scritto nella sua nota."""
+    testo = testo_inquadratura(bibbia, numero).lower() if numero is not None else None
+    nomi = [p["nome"] for p in bibbia.get("casting", {}).get("personaggi", []) or bibbia.get("sceneggiatura", {}).get("personaggi", [])]
+    parola = lambda nome: re.split(r"[\s,(]", nome.strip())[0].lower()  # "Fèixū (Fei)" -> "fèixū"
+    foto = []
+    for voce in bibbia.get("materiali", []):
+        if voce["tipo"] != "immagine" or voce["uso"] not in ("personaggio", "prodotto"):
+            continue
+        if voce["uso"] == "personaggio" and testo is not None:
+            nota = (voce.get("nota") or "").lower()
+            chi = [n for n in nomi if parola(n) and parola(n) in nota]
+            if not any(parola(n) in testo for n in chi):
+                continue  # personaggio non riconosciuto o assente da questa inquadratura
+        foto.append(immagine_per_agenti(cartella, voce))
     return [f for f in foto if f][:massimo]
+
+
+def prompt_tavola(prompt: str, formato: str) -> str:
+    """Il prompt di un'inquadratura video, riscritto per una sola immagine di storyboard."""
+    return (f"A single cinematic film still for a storyboard, {formato} frame. Show the key moment of the shot described below "
+            "as one photograph: no collage, no split panels, no character sheet, no text. Reference images, if any, are only "
+            "for the characters' faces, bodies and costumes: never copy their composition, pose or background.\n\nSHOT: " + prompt)
 
 
 def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
@@ -544,18 +573,27 @@ def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
     return [i for i in bibbia["prompt"]["inquadrature"] if not numeri or i["numero"] in numeri]
 
 
-def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> None:
-    """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona."""
+def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
+    """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona.
+    Restituisce quante tavole sono arrivate davvero."""
     if not video_collegato() or not MODELLO_IMMAGINI:
         log(f"ℹ️  Per lo storyboard collega {motore().nome} e scegli il modello per le immagini.")
-        return
+        return 0
     formato = bibbia["brief"].get("formato", "16:9")
+    fatte = 0
     for i in scelte(bibbia, numeri):
         log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
-        if motore().genera_immagine(MODELLO_IMMAGINI, i["prompt"], formato, file, log, riferimenti_visivi(bibbia, cartella)):
+        foto = riferimenti_visivi(bibbia, cartella, i["numero"])
+        if foto:
+            log(f"   🧑 Foto di riferimento per questa inquadratura: {len(foto)}")
+        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i["prompt"], formato), formato, file, log, foto):
             log(f"   ✅ {file.name}")
-    log(f"📁 Storyboard in {cartella}")
+            fatte += 1
+        else:
+            log(f"   ❌ Tavola #{i['numero']} non arrivata")
+    log(f"📁 Storyboard: {fatte} tavole fatte")
+    return fatte
 
 
 def stima_budget(bibbia: dict, numeri: list[int] | None = None) -> dict:
@@ -613,8 +651,10 @@ Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
         return estrai_json(chiedi_al_modello(sistema, messaggio, fotogrammi))
 
 
-def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> None:
+def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
+    """Gira le clip; restituisce quante sono arrivate davvero."""
     inquadrature = scelte(bibbia, numeri)
+    girate = 0
     formato = bibbia["brief"].get("formato", "16:9")
 
     qc_attivo = bool(shutil.which("ffmpeg"))
@@ -633,9 +673,11 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             partenza = tavola if PARTI_DA_STORYBOARD and tavola.exists() else None
             if not motore().genera_video(MODELLO_VIDEO, prompt, formato, int(i["durata_secondi"]), file, partenza, log,
-                                         riferimenti_visivi(bibbia, cartella)):
+                                         riferimenti_visivi(bibbia, cartella, i["numero"])):
+                log(f"   ❌ Clip #{i['numero']} non arrivata")
                 break
             log(f"   ✅ {file.name}")
+            girate += tentativo == 0
             if not qc_attivo:
                 break
             log("   🔍 Controllo qualità...")
@@ -652,6 +694,7 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
     # Si rimonta sempre tutto il film, anche quando si è rifatta una sola inquadratura.
     tutte = [cartella / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
     monta([c for c in tutte if c.exists()], cartella)
+    return girate
 
 
 def stampa_prompt(bibbia: dict) -> None:
@@ -679,6 +722,27 @@ def monta(clip: list[Path], cartella: Path) -> None:
 # ---------------------------------------------------------------------------
 # Flusso principale
 # ---------------------------------------------------------------------------
+
+
+def salva_versione(bibbia: dict, cartella: Path) -> str:
+    """Copia della bibbia prima di una modifica, in <film>/versioni: serve per annullarla."""
+    versioni = cartella / "versioni"
+    versioni.mkdir(exist_ok=True)
+    nome = time.strftime("%Y%m%d-%H%M%S") + ".json"
+    (versioni / nome).write_text(json.dumps({k: v for k, v in bibbia.items() if k != "ultima_modifica"}, ensure_ascii=False, indent=2))
+    return nome
+
+
+def confronta(prima: dict, dopo: dict) -> dict:
+    """Cosa ha cambiato una modifica: quali parti del lavoro, quali scene e quali battute del copione."""
+    cambiati = [a["nome"] for a in AGENTI if prima.get(a["chiave"]) != dopo.get(a["chiave"])]
+    vecchie_scene = {s["numero"]: s for s in prima.get("sceneggiatura", {}).get("scene", [])}
+    scene = [s["numero"] for s in dopo.get("sceneggiatura", {}).get("scene", []) if vecchie_scene.get(s["numero"]) != s]
+    vecchie_battute = [(b.get("personaggio"), b.get("battuta")) for b in prima.get("dialoghi", {}).get("battute", [])]
+    battute = [n for n, b in enumerate(dopo.get("dialoghi", {}).get("battute", [])) if (b.get("personaggio"), b.get("battuta")) not in vecchie_battute]
+    tolte = len(vecchie_battute) - len(dopo.get("dialoghi", {}).get("battute", []))  # una battuta riscritta non è tolta
+    return {"cambiati": cambiati, "scene": scene, "battute": battute, "battute_tolte": max(tolte, 0),
+            "copione_cambiato": bool(scene or battute or tolte > 0)}
 
 
 def primo_mancante(bibbia: dict) -> int | None:

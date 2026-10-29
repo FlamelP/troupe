@@ -391,6 +391,14 @@ select:disabled { cursor: progress; opacity: .6; }
 .prossimo summary { cursor: pointer; color: var(--giallo-testo); font-size: 13px; }
 .prossimo .registro { margin-top: 10px; max-height: 200px; }
 
+.ultima-modifica {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px;
+  padding: 14px 16px; margin-bottom: 24px; border-radius: var(--raggio-grande); background: var(--pannello); border: 1px solid var(--linea-forte);
+}
+.ultima-modifica > div { display: grid; gap: 4px; flex: 1 1 360px; }
+.ultima-modifica strong { font-weight: 600; }
+.ultima-modifica .richiesta { font-family: var(--copione); color: var(--testo); }
+.ultima-modifica.invariata { border-color: rgba(245, 197, 24, .55); }
 .testa-fase { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 24px; }
 .testa-fase > div { flex: 1 1 360px; display: grid; gap: 6px; }
 .testa-fase .azioni { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -410,6 +418,8 @@ select:disabled { cursor: progress; opacity: .6; }
 .copione .battuta { margin: 0 auto 16px; max-width: 360px; }
 .copione .personaggio { text-align: center; text-transform: uppercase; }
 .copione .tono { text-align: center; font-size: 13px; }
+/* le parti riscritte, come le pagine colorate delle revisioni sul set */
+.copione .rev { background: #fbeaa6; box-shadow: 0 0 0 6px #fbeaa6; border-radius: 2px; }
 .copione .fine { text-align: right; text-transform: uppercase; margin-top: 48px; }
 
 .griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }

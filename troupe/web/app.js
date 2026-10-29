@@ -831,14 +831,34 @@ function faseScrittura() {
     ${testaFase("Scrittura", "Copione, personaggi e mondo scritti dalla troupe. Correggi qui, prima di spendere crediti.",
       `<button class="btn" data-azione="modifica">${icona("scrittura")} Chiedi una modifica</button>
        <button class="btn btn-testo" data-azione="stampa">${icona("stampa")} Stampa</button>`)}
+    ${riquadroModifica()}
     <div class="schede" role="tablist" aria-label="Scrittura">
       ${schede.map(([id, nome]) => `<button class="scheda" role="tab" aria-selected="${id === schedaScrittura}" data-scheda="${id}">${nome}</button>`).join("")}
     </div>
     <div role="tabpanel">${viste[schedaScrittura]()}</div>`;
 }
 
+/** Cosa ha fatto l'ultima modifica della troupe, con il bottone per annullarla. */
+function riquadroModifica() {
+  const m = film.bibbia.ultima_modifica;
+  if (!m) return "";
+  const ora = new Date(m.quando * 1000).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const cosa = m.copione_cambiato
+    ? `Nel copione ${m.scene.length + m.battute.length === 1 ? "è evidenziata la parte cambiata" : m.scene.length + m.battute.length ? "sono evidenziate le parti cambiate" : "non ci sono righe nuove"}${m.battute_tolte ? ` (${m.battute_tolte === 1 ? "tolta una battuta" : `tolte ${m.battute_tolte} battute`})` : ""}.`
+    : m.cambiati.length ? "Il copione è rimasto uguale: la modifica ha toccato solo il lavoro che viene dopo." : "Nessuno ha cambiato niente: prova a dirlo in un altro modo o scegli tu l'agente.";
+  return `<section class="ultima-modifica ${m.copione_cambiato ? "" : "invariata"}" aria-live="polite">
+    <div>
+      <p><strong>Ultima modifica</strong> · ${esc(ora)} · l'ha fatta ${esc(m.affidata_a)}</p>
+      <p class="richiesta">«${esc(m.richiesta)}»</p>
+      <p class="aiuto">${esc(cosa)}${m.cambiati.length ? ` Hanno cambiato qualcosa: ${esc(m.cambiati.join(", "))}.` : ""}</p>
+    </div>
+    <button class="btn btn-piccolo" data-azione="annulla-modifica">${icona("rifai", "piccola")} Annulla la modifica</button>
+  </section>`;
+}
+
 function vistaCopione() {
   const b = film.bibbia;
+  const m = b.ultima_modifica || { scene: [], battute: [] };
   const ambienti = Object.fromEntries((b.art_department?.ambienti || []).map((a) => [a.scena, a.ambiente_en]));
   const battute = b.dialoghi?.battute || [];
   return `<article class="copione">
@@ -847,9 +867,9 @@ function vistaCopione() {
     ${b.sceneggiatura.scene.map((s) => `
       <p class="intestazione">${s.numero}. ${esc(s.luogo)} — ${esc(s.momento)}</p>
       ${ambienti[s.numero] ? `<p class="ambiente">${esc(ambienti[s.numero])}</p>` : ""}
-      <p class="azione">${esc(s.cosa_succede)}</p>
+      <p class="azione ${m.scene.includes(s.numero) ? "rev" : ""}">${esc(s.cosa_succede)}</p>
       ${battute.filter((d) => d.scena === s.numero).map((d) => `
-        <div class="battuta">
+        <div class="battuta ${m.battute.includes(battute.indexOf(d)) ? "rev" : ""}">
           <p class="personaggio">${esc(d.personaggio)}</p>
           ${d.tono ? `<p class="tono">(${esc(d.tono)})</p>` : ""}
           <p>${esc(d.battuta)}</p>
@@ -1041,12 +1061,26 @@ function seguiInFilm(id) {
     </section>`;
     document.querySelectorAll("#fase button, .rotaia .gestisci button").forEach((el) => (el.disabled = true));
   }, (stato) => {
+    // Un lavoro può finire senza risultati (filtro di Higgsfield, richiesta rifiutata): lo diciamo, col motivo.
+    const motivo = [...stato.log].reverse().find((r) => r.includes("⚠️"))?.replace(/^[^\p{L}]+/u, "");
     if (stato.stato === "errore") avvisa(`Qualcosa è andato storto: ${stato.errore}`);
-    else avvisa({ troupe: "La troupe ha finito.", storyboard: "Storyboard pronto.", video: "Riprese finite." }[stato.tipo] || "Fatto.", "info");
+    else if (stato.fatti === 0) avvisa(`${stato.tipo === "video" ? "Nessuna clip" : "Nessuna tavola"} è arrivata. ${motivo || "Guarda il registro dei lavori."}`);
+    else if (stato.fatti < stato.richiesti) {
+      // qualcuna è arrivata e qualcuna no: diciamo quali mancano e perché
+      const mancanti = stato.log.map((r) => r.match(/❌ \D*#(\d+)/)?.[1]).filter(Boolean);
+      const cosa = stato.tipo === "video" ? "clip" : "tavole";
+      avvisa(`Arrivate ${stato.fatti} ${cosa} su ${stato.richiesti}${mancanti.length ? `: manca la #${mancanti.join(", #")}` : ""}. ${motivo || "Guarda il registro dei lavori."}`);
+    }
+    else avvisa({ troupe: "La troupe ha finito.", storyboard: `Storyboard: ${stato.fatti} ${stato.fatti === 1 ? "tavola fatta" : "tavole fatte"}.`, video: `Riprese: ${stato.fatti} ${stato.fatti === 1 ? "clip girata" : "clip girate"}.` }[stato.tipo] || "Fatto.", "info");
     if (stato.tipo === "troupe") materialiDaApplicare = false;
     caricaConsumi();
     if (film?.id === stato.progetto) fattePrima = statoFilm(film).fatte;
-    if (film?.id === stato.progetto && location.hash.startsWith(`#/film/${encodeURIComponent(stato.progetto)}`)) mostraFilm(stato.progetto, film.fase);
+    if (film?.id === stato.progetto && location.hash.startsWith(`#/film/${encodeURIComponent(stato.progetto)}`)) {
+      // dopo una modifica della troupe si torna al copione, dove sono evidenziate le parti cambiate
+      const fase = stato.tipo === "troupe" && stato.stato === "finito" && film.fase !== "materiali" ? "scrittura" : film.fase;
+      if (fase !== film.fase) { schedaScrittura = "copione"; history.replaceState(null, "", rottaFilm(fase)); }
+      mostraFilm(stato.progetto, fase);
+    }
   });
 }
 
@@ -1108,6 +1142,19 @@ async function salvaPrompt(numero, bottone) {
     if (voce) voce.prompt = prompt;
     avvisa(`Prompt dell'inquadratura ${numero} salvato.`, "info");
   });
+}
+
+async function annullaModifica() {
+  const ok = await chiedi({ titolo: "Annullare l'ultima modifica?", conferma: "Annulla la modifica",
+    testo: "Il film torna com'era prima: copione, cast, regia e prompt. Tavole e clip già fatte restano." });
+  if (!ok) return;
+  try {
+    const fase = film.fase;
+    film = await api(urlFilm("/annulla"), { method: "POST" });
+    film.fase = fase;
+    disegnaFilm();
+    avvisa("Modifica annullata: il film è tornato com'era.", "info");
+  } catch (e) { avvisa(e.message); }
 }
 
 async function rinomina() {
@@ -1505,6 +1552,7 @@ document.addEventListener("click", async (e) => {
   const azioni = {
     modifica: chiediModifica,
     riprendi: () => avvia("/riprendi"),
+    "annulla-modifica": annullaModifica,
     "storyboard-mancanti": () => avvia("/storyboard", { numeri: numeriSenza("tavola") }),
     "storyboard-tutto": () => avvia("/storyboard", { numeri: null }),
     gira: () => chiediConferma(numeriSenza("clip")),
