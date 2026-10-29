@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troupe</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+</head>
+<body>
+  <header class="barra">
+    <a class="logo" href="#" data-azione="nuovo">
+      <span class="ciak" aria-hidden="true"></span>
+      TROUPE
+    </a>
+    <div class="stato" id="stato"></div>
+  </header>
+
+  <div class="layout">
+    <aside class="lato">
+      <button class="btn btn-primario largo" data-azione="nuovo">＋ Nuovo film</button>
+      <h2 class="etichetta">I tuoi film</h2>
+      <nav id="progetti" class="progetti"></nav>
+    </aside>
+
+    <main id="principale">
+      <!-- Nuovo progetto -->
+      <section id="vista-nuovo" class="vista">
+        <h1 class="titolone">Raccontami la tua idea</h1>
+        <p class="sottotitolo">Una frase o una pagina intera. Il produttore ti farà qualche domanda, poi la troupe si mette al lavoro.</p>
+        <textarea id="idea" rows="6" placeholder="Es. Un vecchio barista di Napoli apre il bar all'alba, e ogni mattina il primo cliente è un gatto che sembra capire tutto…"></textarea>
+        <button class="btn btn-primario" id="chiama-produttore">Chiama il produttore</button>
+
+        <div id="domande" class="domande" hidden>
+          <h2 class="titoletto">🎩 Il produttore chiede</h2>
+          <div id="elenco-domande"></div>
+          <button class="btn btn-primario btn-grande" id="si-gira">🎬 Ciak, si gira!</button>
+        </div>
+      </section>
+
+      <!-- Troupe al lavoro / lavori in corso -->
+      <section id="vista-lavoro" class="vista" hidden>
+        <h1 class="titolone" id="lavoro-titolo">La troupe è al lavoro</h1>
+        <div id="troupe" class="troupe"></div>
+        <pre id="registro" class="registro"></pre>
+        <div id="lavoro-errore" class="errore" hidden></div>
+      </section>
+
+      <!-- Progetto -->
+      <section id="vista-progetto" class="vista" hidden></section>
+    </main>
+  </div>
+
+  <dialog id="dialogo-modifica" class="dialogo">
+    <form method="dialog" id="form-modifica">
+      <h2 class="titoletto">Chiedi una modifica</h2>
+      <p class="sottotitolo">L'agente rifà la sua parte e chi viene dopo di lui nella catena si adegua.</p>
+      <label>A chi la chiedi?
+        <select id="modifica-agente"></select>
+      </label>
+      <label>Cosa vuoi cambiare?
+        <textarea id="modifica-nota" rows="4" placeholder="Es. più tensione nel finale, luce più fredda, il protagonista ha la barba nera…" required></textarea>
+      </label>
+      <div class="azioni-dialogo">
+        <button class="btn" value="annulla" formnovalidate>Annulla</button>
+        <button class="btn btn-primario" value="ok">Manda alla troupe</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-genera" class="dialogo">
+    <form method="dialog">
+      <h2 class="titoletto">💰 Prima di girare</h2>
+      <div id="budget"></div>
+      <div class="azioni-dialogo">
+        <button class="btn" value="annulla">Annulla</button>
+        <button class="btn btn-rec" value="ok">● Gira il video</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="avviso" class="avviso" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

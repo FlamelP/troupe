@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -23,6 +24,19 @@ try:
     load_dotenv(Path(__file__).with_name(".env"))
 except ImportError:
     pass
+
+# I messaggi di avanzamento vanno sul terminale, oppure all'interfaccia web: ogni lavoro gira
+# nel suo thread e sceglie dove scrivere con usa_log().
+_locale = threading.local()
+
+
+def usa_log(funzione) -> None:
+    _locale.log = funzione
+
+
+def log(messaggio: str) -> None:
+    getattr(_locale, "log", print)(messaggio)
+
 
 # ---------------------------------------------------------------------------
 # Modello linguistico (Claude o OpenAI, scelto in base alla chiave presente)
@@ -178,7 +192,7 @@ Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_second
 
 
 def esegui_agente(agente: dict, bibbia: dict, nota: str = "") -> None:
-    print(f"  🎬 {agente['nome']} al lavoro...")
+    log(f"🎬 {agente['nome']} al lavoro...")
     messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(bibbia, ensure_ascii=False, indent=2)
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
@@ -190,24 +204,34 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "") -> None:
     bibbia[agente["chiave"]] = risultato
 
 
-def produttore(idea: str) -> dict:
-    """Fa qualche domanda all'utente e fissa il brief."""
+def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None) -> None:
+    """Esegue la catena dall'agente `da` in poi. Con una nota, chi viene dopo si adegua alla modifica."""
+    for n, agente in enumerate(AGENTI[da:], da):
+        if on_agente:
+            on_agente(n)
+        if not nota:
+            esegui_agente(agente, bibbia)
+        elif n == da:
+            esegui_agente(agente, bibbia, nota)
+        else:
+            esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}")
+
+
+def domande_produttore(idea: str) -> list[str]:
     sistema = REGOLE_COMUNI + """
 Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
 (durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Formato: {"domande": ["..."]}"""
-    domande = estrai_json(chiedi_al_modello(sistema, idea)).get("domande", [])
+    return estrai_json(chiedi_al_modello(sistema, idea)).get("domande", [])
 
-    risposte = []
-    for domanda in domande:
-        risposta = input(f"\n🎩 Produttore: {domanda}\n> ")
-        risposte.append(f"D: {domanda}\nR: {risposta}")
 
+def brief_produttore(idea: str, risposte: list[tuple[str, str]]) -> dict:
     sistema = REGOLE_COMUNI + """
 Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se l'utente non ha indicato durata o formato,
 scegli tu (default: 30 secondi, 16:9).
 Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9",
 "tono": "", "pubblico": "", "piattaforma": "", "riferimenti_visivi": ""}"""
-    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n" + "\n".join(risposte)))
+    domande_e_risposte = "\n".join(f"D: {d}\nR: {r}" for d, r in risposte)
+    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n{domande_e_risposte}"))
 
 
 # ---------------------------------------------------------------------------
@@ -284,6 +308,15 @@ def higgsfield_configurato() -> bool:
     return bool(os.getenv("HF_KEY") or os.getenv("HF_API_KEY"))
 
 
+def configurazione() -> dict:
+    return {
+        "cervello": "Claude" if os.getenv("ANTHROPIC_API_KEY") else "OpenAI" if os.getenv("OPENAI_API_KEY") else None,
+        "higgsfield": higgsfield_configurato(),
+        "modello_video": HF_MODELLO_VIDEO,
+        "ffmpeg": bool(shutil.which("ffmpeg")),
+    }
+
+
 def trova_url(risultato, estensioni: str, chiavi: tuple[str, ...]) -> str | None:
     """La forma della risposta cambia tra modelli: cerchiamo il primo URL del tipo giusto."""
     if isinstance(risultato, dict):
@@ -310,13 +343,13 @@ def genera_su_higgsfield(modello: str, argomenti: dict, file: Path, estensioni: 
     import higgsfield_client
 
     risultato = higgsfield_client.subscribe(
-        modello, arguments=argomenti, on_queue_update=lambda stato: print(f"   … {type(stato).__name__}")
+        modello, arguments=argomenti, on_queue_update=lambda stato: log(f"   … {type(stato).__name__}")
     )
     url = trova_url(risultato, estensioni, chiavi)
     if not url:
         risposta = file.with_name(f"risposta_{file.stem}.json")
         risposta.write_text(json.dumps(risultato, indent=2, default=str))
-        print(f"   ⚠️  Non trovo l'URL nella risposta: salvata in {risposta.name}")
+        log(f"   ⚠️  Non trovo l'URL nella risposta: salvata in {risposta.name}")
         return False
     urllib.request.urlretrieve(url, file)
     return True
@@ -325,27 +358,31 @@ def genera_su_higgsfield(modello: str, argomenti: dict, file: Path, estensioni: 
 def genera_storyboard(bibbia: dict, cartella: Path) -> None:
     """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona."""
     if not higgsfield_configurato():
-        print("ℹ️  Per lo storyboard serve HF_KEY nel file .env.")
+        log("ℹ️  Per lo storyboard serve HF_KEY nel file .env.")
         return
     formato = bibbia["brief"].get("formato", "16:9")
     for i in bibbia["prompt"]["inquadrature"]:
-        print(f"\n🖼️  Storyboard #{i['numero']}...")
+        log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
         if genera_su_higgsfield(HF_MODELLO_IMMAGINI, {"prompt": i["prompt"], "aspect_ratio": formato},
                                 file, "jpe?g|png|webp", ("images", "image")):
-            print(f"   ✅ {file.name}")
-    print(f"\n📁 Storyboard in {cartella}")
-    if sys.platform == "darwin":
-        subprocess.run(["open", str(cartella)])
+            log(f"   ✅ {file.name}")
+    log(f"📁 Storyboard in {cartella}")
+
+
+def stima_budget(bibbia: dict) -> dict:
+    inquadrature = bibbia["prompt"]["inquadrature"]
+    secondi = sum(i["durata_secondi"] for i in inquadrature)
+    crediti = secondi * CREDITI_PER_SECONDO if CREDITI_PER_SECONDO else None
+    return {"clip": len(inquadrature), "secondi": secondi, "crediti": crediti,
+            "crediti_max": crediti * (1 + RITENTATIVI) if crediti else None, "ritentativi": RITENTATIVI}
 
 
 def budget_ok(bibbia: dict) -> bool:
-    inquadrature = bibbia["prompt"]["inquadrature"]
-    secondi = sum(i["durata_secondi"] for i in inquadrature)
-    print(f"\n💰 Budget: {len(inquadrature)} clip, {secondi} secondi di video.")
-    if CREDITI_PER_SECONDO:
-        stima = secondi * CREDITI_PER_SECONDO
-        print(f"   Stima: ~{stima:.0f} crediti, fino a ~{stima * (1 + RITENTATIVI):.0f} se il controllo qualità rigenera tutto.")
+    b = stima_budget(bibbia)
+    print(f"\n💰 Budget: {b['clip']} clip, {b['secondi']} secondi di video.")
+    if b["crediti"]:
+        print(f"   Stima: ~{b['crediti']:.0f} crediti, fino a ~{b['crediti_max']:.0f} se il controllo qualità rigenera tutto.")
     else:
         print("   (Imposta HIGGSFIELD_CREDITI_PER_SECONDO nel .env per avere una stima dei crediti.)")
     return input("Procedo con la generazione? [s/n] > ").strip().lower() == "s"
@@ -373,43 +410,33 @@ Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
         return estrai_json(chiedi_al_modello(sistema, messaggio, fotogrammi))
 
 
-def genera_video(bibbia: dict, cartella: Path, prova: bool) -> None:
+def genera_video(bibbia: dict, cartella: Path) -> None:
     inquadrature = bibbia["prompt"]["inquadrature"]
     formato = bibbia["brief"].get("formato", "16:9")
 
-    if prova:
-        print("\n🧪 Modalità prova: nessuna chiamata a Higgsfield, nessun credito consumato.")
-        for i in inquadrature:
-            print(f"\n#{i['numero']} ({i['durata_secondi']}s, {formato})\n{i['prompt']}")
-        return
-
-    if not budget_ok(bibbia):
-        print("Generazione annullata: il progetto resta salvato, puoi riprenderlo con --riprendi.")
-        return
-
     qc_attivo = bool(shutil.which("ffmpeg"))
     if not qc_attivo:
-        print("ℹ️  Senza ffmpeg salto il controllo qualità (brew install ffmpeg).")
+        log("ℹ️  Senza ffmpeg salto il controllo qualità (brew install ffmpeg).")
 
     clip, rapporto = [], []
     for i in inquadrature:
         prompt = i["prompt"]
         file = cartella / f"clip_{i['numero']:02d}.mp4"
         for tentativo in range(1 + RITENTATIVI):
-            print(f"\n🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
+            log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             argomenti = {"prompt": prompt, "aspect_ratio": formato, "duration": i["durata_secondi"]}
             if not genera_su_higgsfield(HF_MODELLO_VIDEO, argomenti, file, "mp4|mov|webm", ("video", "videos")):
                 break
-            print(f"   ✅ {file.name}")
+            log(f"   ✅ {file.name}")
             if not qc_attivo:
                 break
-            print("   🔍 Controllo qualità...")
+            log("   🔍 Controllo qualità...")
             esito = controllo_qualita(file, {**i, "prompt": prompt}, bibbia)
             rapporto.append({"inquadratura": i["numero"], "tentativo": tentativo + 1, "prompt": prompt, **esito})
             if esito.get("ok"):
-                print("   👍 Approvata")
+                log("   👍 Approvata")
                 break
-            print("   👎 " + "; ".join(esito.get("problemi", [])))
+            log("   👎 " + "; ".join(esito.get("problemi", [])))
             prompt = esito.get("prompt_corretto") or prompt
         if file.exists():
             clip.append(file)
@@ -419,11 +446,18 @@ def genera_video(bibbia: dict, cartella: Path, prova: bool) -> None:
     monta(clip, cartella)
 
 
+def stampa_prompt(bibbia: dict) -> None:
+    formato = bibbia["brief"].get("formato", "16:9")
+    print("\n🧪 Modalità prova: nessuna chiamata a Higgsfield, nessun credito consumato.")
+    for i in bibbia["prompt"]["inquadrature"]:
+        print(f"\n#{i['numero']} ({i['durata_secondi']}s, {formato})\n{i['prompt']}")
+
+
 def monta(clip: list[Path], cartella: Path) -> None:
     if len(clip) < 2:
         return
     if not shutil.which("ffmpeg"):
-        print("\nℹ️  Installa ffmpeg (brew install ffmpeg) per unire le clip in automatico.")
+        log("ℹ️  Installa ffmpeg (brew install ffmpeg) per unire le clip in automatico.")
         return
     lista = cartella / "clip.txt"
     lista.write_text("".join(f"file '{c.name}'\n" for c in clip))
@@ -431,7 +465,7 @@ def monta(clip: list[Path], cartella: Path) -> None:
     # Ricodifica: clip di modelli diversi possono avere codec/fps differenti.
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
                     "-c:v", "libx264", "-c:a", "aac", str(finale)], check=True)
-    print(f"\n🎞️  Film montato: {finale}")
+    log(f"🎞️  Film montato: {finale}")
 
 
 # ---------------------------------------------------------------------------
@@ -463,6 +497,8 @@ def ciclo_approvazione(bibbia: dict, cartella: Path) -> bool:
             return False
         if scelta == "s":
             genera_storyboard(bibbia, cartella)
+            if sys.platform == "darwin":
+                subprocess.run(["open", str(cartella)])
             input("\nGuarda le immagini, poi premi Invio per tornare allo script...")
         if scelta == "m":
             for n, agente in enumerate(AGENTI, 1):
@@ -473,11 +509,7 @@ def ciclo_approvazione(bibbia: dict, cartella: Path) -> bool:
             except (ValueError, AssertionError):
                 print("Numero non valido.")
                 continue
-            nota = input("Cosa vuoi cambiare? > ")
-            # Chi viene dopo deve adeguarsi alla modifica: rifacciamo la catena da lì in poi.
-            esegui_agente(AGENTI[da], bibbia, nota)
-            for agente in AGENTI[da + 1:]:
-                esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}")
+            lavora_troupe(bibbia, da, input("Cosa vuoi cambiare? > "))
             salva(bibbia, cartella)
 
 
@@ -497,15 +529,21 @@ def main() -> None:
     else:
         idea = input("💡 Raccontami la tua idea per il video:\n> ")
         print("\n🎩 Il produttore studia l'idea...")
-        bibbia = {"idea": idea, "brief": produttore(idea)}
+        risposte = [(d, input(f"\n🎩 Produttore: {d}\n> ")) for d in domande_produttore(idea)]
+        bibbia = {"idea": idea, "brief": brief_produttore(idea, risposte)}
         cartella = Path("output") / nome_cartella(bibbia["brief"].get("titolo", "progetto"))
         print("\n👥 La troupe si mette al lavoro:")
-        for agente in AGENTI:
-            esegui_agente(agente, bibbia)
+        lavora_troupe(bibbia)
         salva(bibbia, cartella)
 
-    if ciclo_approvazione(bibbia, cartella):
-        genera_video(bibbia, cartella, prova)
+    if not ciclo_approvazione(bibbia, cartella):
+        return
+    if prova:
+        stampa_prompt(bibbia)
+    elif budget_ok(bibbia):
+        genera_video(bibbia, cartella)
+    else:
+        print("Generazione annullata: il progetto resta salvato, puoi riprenderlo con --riprendi.")
 
 
 if __name__ == "__main__":

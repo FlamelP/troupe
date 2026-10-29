@@ -33,7 +33,25 @@ cp .env.example .env    # poi apri .env e metti le chiavi
 brew install ffmpeg     # per controllo qualità e montaggio
 ```
 
-## Uso
+## Interfaccia web
+
+```bash
+python app.py
+```
+
+Si apre il browser su http://localhost:8765. Da lì:
+1. **Racconti l'idea** e rispondi alle domande del produttore.
+2. **Guardi la troupe lavorare**: ogni agente si illumina quando tocca a lui.
+3. **Leggi il film** in quattro schede:
+   - **Sceneggiatura**, impaginata come un copione;
+   - **Inquadrature**, con storyboard, clip e prompt. Ogni prompt si può ritoccare a mano;
+   - **Personaggi e mondo**: cast, costumi, ambienti, look;
+   - **Note della troupe**: script doctor, continuity, controllo qualità.
+4. **Chiedi modifiche** a un agente preciso, **generi lo storyboard** oppure premi **Approva e gira**: prima vedi il budget, poi parte la generazione.
+
+In alto a destra vedi se agenti, Higgsfield e ffmpeg sono pronti. I progetti restano nella colonna a sinistra.
+
+## Da terminale
 
 ```bash
 python studio.py --prova                       # tutto il flusso, ma non chiama Higgsfield
