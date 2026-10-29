@@ -42,18 +42,33 @@ def log(messaggio: str) -> None:
 # Modello linguistico (Claude o OpenAI, scelto in base alla chiave presente)
 # ---------------------------------------------------------------------------
 
-CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL", "claude-opus-5-5")
-OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL", "gpt-5")
+def ricarica_impostazioni() -> None:
+    """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
+    global CLAUDE_MODEL, OPENAI_MODEL, HF_MODELLO_VIDEO, HF_MODELLO_IMMAGINI, HF_PARAMETRO_IMMAGINE
+    global CREDITI_PER_SECONDO, RITENTATIVI
+    CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
+    OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL") or "gpt-5"
+    HF_MODELLO_VIDEO = os.getenv("HIGGSFIELD_VIDEO_MODEL", "")
+    HF_MODELLO_IMMAGINI = os.getenv("HIGGSFIELD_IMAGE_MODEL") or "bytedance/seedream/v4/text-to-image"
+    # Se impostato (es. "image_url"), lo storyboard di un'inquadratura diventa il primo fotogramma del video.
+    HF_PARAMETRO_IMMAGINE = os.getenv("HIGGSFIELD_VIDEO_IMAGE_PARAM", "")
+    CREDITI_PER_SECONDO = float(os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO") or 0)
+    RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI") or 1)
+
+
+ricarica_impostazioni()
+
+TIPI_IMMAGINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
 
 
 def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -> str:
-    """Le immagini (jpeg) servono al controllo qualità, che guarda i fotogrammi delle clip."""
-    foto = [base64.b64encode(p.read_bytes()).decode() for p in immagini]
+    """Le immagini servono al controllo qualità (fotogrammi) e agli agenti che guardano i materiali."""
+    foto = [(TIPI_IMMAGINE.get(p.suffix.lower(), "image/jpeg"), base64.b64encode(p.read_bytes()).decode()) for p in immagini]
 
     if os.getenv("ANTHROPIC_API_KEY"):
         import anthropic
 
-        contenuto = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": f}} for f in foto]
+        contenuto = [{"type": "image", "source": {"type": "base64", "media_type": t, "data": f}} for t, f in foto]
         contenuto.append({"type": "text", "text": messaggio})
         risposta = anthropic.Anthropic().messages.create(
             model=CLAUDE_MODEL,
@@ -66,7 +81,7 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
     if os.getenv("OPENAI_API_KEY"):
         from openai import OpenAI
 
-        contenuto = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{f}"}} for f in foto]
+        contenuto = [{"type": "image_url", "image_url": {"url": f"data:{t};base64,{f}"}} for t, f in foto]
         contenuto.append({"type": "text", "text": messaggio})
         risposta = OpenAI().chat.completions.create(
             model=OPENAI_MODEL,
@@ -77,7 +92,7 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
         )
         return risposta.choices[0].message.content
 
-    sys.exit("Manca la chiave: imposta ANTHROPIC_API_KEY oppure OPENAI_API_KEY (vedi .env.example).")
+    raise RuntimeError("Manca la chiave degli agenti: imposta ANTHROPIC_API_KEY oppure OPENAI_API_KEY.")
 
 
 def estrai_json(testo: str):
@@ -96,6 +111,8 @@ def estrai_json(testo: str):
 REGOLE_COMUNI = """Lavori in una troupe che prepara un video generato con AI (Higgsfield).
 Ricevi la "bibbia di produzione" in JSON con il lavoro dei colleghi che ti precedono.
 Rispetta le loro scelte, aggiungi solo la tua parte e rispondi SOLO con JSON valido, senza commenti.
+Le "impostazioni" e i "materiali" nella bibbia vengono dal cliente: rispettali, hanno la priorità sulle tue idee.
+Se ricevi immagini allegate, sono materiali del cliente: usale come riferimento preciso.
 Scrivi i contenuti in italiano, tranne dove ti viene chiesto l'inglese."""
 
 # "sostituisce": chiavi della bibbia che l'agente può riscrivere (revisori come script doctor e continuity).
@@ -103,6 +120,7 @@ AGENTI = [
     {
         "chiave": "sceneggiatura",
         "nome": "Sceneggiatore",
+        "vede": ["prodotto"],
         "compito": """Scrivi la storia divisa in scene, adatta alla durata richiesta.
 Video brevi: un'idea forte, un gancio nei primi secondi, un finale che resta in testa.
 Formato: {"personaggi": [{"nome": "", "ruolo": "", "carattere": ""}],
@@ -128,15 +146,18 @@ Formato: {"note": [""], "sceneggiatura": {...stesso formato...}, "dialoghi": {..
     {
         "chiave": "casting",
         "nome": "Casting e character designer",
+        "vede": ["personaggio"],
         "compito": """Per ogni personaggio crea una scheda visiva FISSA che verrà copiata identica in ogni
 prompt, così il modello video lo disegna sempre uguale. Sii specifico e misurabile: età, etnia, forma del viso,
-occhi, capelli (colore, lunghezza, taglio), corporatura, altezza, segni particolari. Niente somiglianze
-con persone reali. La scheda in inglese, il resto in italiano.
+occhi, capelli (colore, lunghezza, taglio), corporatura, altezza, segni particolari. Se il cliente ha
+fornito immagini di un personaggio, descrivi fedelmente quell'aspetto; altrimenti inventalo, senza
+somiglianze con persone famose. La scheda in inglese, il resto in italiano.
 Formato: {"personaggi": [{"nome": "", "scheda_visiva_en": "", "recitazione": "come si muove e si esprime"}]}""",
     },
     {
         "chiave": "art_department",
         "nome": "Scenografo e costumista",
+        "vede": ["ambiente", "prodotto", "stile"],
         "compito": """Definisci gli ambienti di ogni scena e i costumi dei personaggi (con trucco e acconciatura).
 I costumi restano identici per tutto il film, salvo cambi voluti dalla storia. Niente marchi o loghi reali.
 Descrizioni in inglese, pronte da inserire nei prompt.
@@ -155,6 +176,7 @@ Formato: {"inquadrature": [{"numero": 1, "scena": 1, "durata_secondi": 5, "piano
     {
         "chiave": "fotografia",
         "nome": "Direttore della fotografia",
+        "vede": ["stile", "ambiente"],
         "compito": """Definisci lo stile visivo del film, il color grading e, per ogni inquadratura, ottica e composizione.
 Formato: {"stile_generale": "", "palette": "", "pellicola_o_look": "", "color_grading": "",
 "inquadrature": [{"numero": 1, "ottica": "", "composizione": "", "profondita_di_campo": ""}]}""",
@@ -169,6 +191,7 @@ Formato: {"schema_generale": "", "inquadrature": [{"numero": 1, "luce": ""}]}"""
     {
         "chiave": "prompt",
         "nome": "Prompt engineer",
+        "vede": ["personaggio", "prodotto"],
         "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per Higgsfield.
 Ogni prompt è autosufficiente e segue quest'ordine: inquadratura e movimento di camera; soggetto con la
 scheda_visiva_en COMPLETA del casting e il costume_en; azione e recitazione; ambiente_en; luce; ottica,
@@ -191,47 +214,147 @@ Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_second
 ]
 
 
-def esegui_agente(agente: dict, bibbia: dict, nota: str = "") -> None:
+# ---------------------------------------------------------------------------
+# Materiali del cliente: foto di personaggi e luoghi, moodboard, prodotto, documenti
+# ---------------------------------------------------------------------------
+
+USI_MATERIALE = {
+    "personaggio": "Personaggio",
+    "ambiente": "Ambiente / location",
+    "stile": "Stile / moodboard",
+    "prodotto": "Prodotto / logo",
+    "documento": "Documento / testo",
+}
+MAX_IMMAGINI_PER_AGENTE = 8
+
+
+def aggiungi_materiale(cartella: Path, nome: str, dati: bytes, uso: str, nota: str = "") -> dict:
+    """Salva il file in <progetto>/materiali e restituisce la voce da mettere nella bibbia."""
+    materiali = cartella / "materiali"
+    materiali.mkdir(parents=True, exist_ok=True)
+    base = Path(nome)
+    pulito = re.sub(r"[^A-Za-z0-9_-]+", "-", base.stem).strip("-") or "materiale"
+    estensione = base.suffix.lower()
+    file, n = materiali / f"{pulito}{estensione}", 2
+    while file.exists():
+        file, n = materiali / f"{pulito}-{n}{estensione}", n + 1
+    file.write_bytes(dati)
+
+    voce = {"file": file.name, "uso": uso if uso in USI_MATERIALE else "documento", "nota": nota, "tipo": "altro"}
+    if estensione in TIPI_IMMAGINE or estensione in (".heic", ".heif"):
+        voce["tipo"] = "immagine"
+        # Copia leggera per gli agenti: le foto del telefono superano i limiti dei modelli.
+        copia = materiali / ".ai" / f"{file.stem}.jpg"
+        copia.parent.mkdir(exist_ok=True)
+        if shutil.which("sips"):
+            subprocess.run(["sips", "-Z", "1568", "-s", "format", "jpeg", str(file), "--out", str(copia)],
+                           capture_output=True)
+        if not copia.exists() and estensione not in TIPI_IMMAGINE:
+            voce["tipo"] = "altro"
+    elif estensione in (".txt", ".md"):
+        voce["tipo"] = "testo"
+        voce["testo"] = dati.decode("utf-8", errors="replace")[:30000]
+    elif estensione == ".pdf":
+        try:
+            from pypdf import PdfReader
+
+            voce["testo"] = "\n".join(pagina.extract_text() or "" for pagina in PdfReader(file).pages)[:30000]
+            voce["tipo"] = "testo"
+        except Exception as e:
+            log(f"⚠️  Non riesco a leggere il PDF {file.name}: {e}")
+    return voce
+
+
+def immagine_per_agenti(cartella: Path, voce: dict) -> Path | None:
+    copia = cartella / "materiali" / ".ai" / f"{Path(voce['file']).stem}.jpg"
+    if copia.exists():
+        return copia
+    originale = cartella / "materiali" / voce["file"]
+    if originale.suffix.lower() in TIPI_IMMAGINE and originale.exists() and originale.stat().st_size < 4_500_000:
+        return originale
+    return None
+
+
+def contesto_cliente(impostazioni: dict | None, materiali: list[dict] | None) -> str:
+    righe = []
+    fisse = {k: v for k, v in (impostazioni or {}).items() if v not in ("", None)}
+    if fisse:
+        righe.append("IMPOSTAZIONI SCELTE DAL CLIENTE (sono decise, non chiederle):")
+        righe += [f"- {k}: {v}" for k, v in fisse.items()]
+    for voce in materiali or []:
+        if voce.get("testo"):
+            righe.append(f"\nDOCUMENTO DEL CLIENTE «{voce['file']}» {voce.get('nota', '')}:\n{voce['testo']}")
+        elif voce["tipo"] == "immagine":
+            righe.append(f"- Il cliente ha fornito un'immagine ({USI_MATERIALE[voce['uso']]}): {voce.get('nota', '')}")
+    return "\n".join(righe)
+
+
+# ---------------------------------------------------------------------------
+# Esecuzione della troupe
+# ---------------------------------------------------------------------------
+
+
+def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | None = None) -> None:
     log(f"🎬 {agente['nome']} al lavoro...")
     messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(bibbia, ensure_ascii=False, indent=2)
+
+    immagini, didascalie = [], []
+    for voce in bibbia.get("materiali", []):
+        if cartella and voce["tipo"] == "immagine" and voce["uso"] in agente.get("vede", []):
+            percorso = immagine_per_agenti(cartella, voce)
+            if percorso and len(immagini) < MAX_IMMAGINI_PER_AGENTE:
+                immagini.append(percorso)
+                didascalie.append(f"Immagine {len(immagini)}: {USI_MATERIALE[voce['uso']]}"
+                                  + (f" – {voce['nota']}" if voce.get("nota") else ""))
+    if didascalie:
+        messaggio += "\n\nIMMAGINI ALLEGATE DAL CLIENTE (nell'ordine):\n" + "\n".join(didascalie)
+
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
     sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
-    risultato = estrai_json(chiedi_al_modello(sistema, messaggio))
+    risultato = estrai_json(chiedi_al_modello(sistema, messaggio, immagini))
     for chiave in agente.get("sostituisce", []):
         if chiave in risultato:
             bibbia[chiave] = risultato.pop(chiave)
     bibbia[agente["chiave"]] = risultato
 
 
-def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None) -> None:
+def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, cartella: Path | None = None) -> None:
     """Esegue la catena dall'agente `da` in poi. Con una nota, chi viene dopo si adegua alla modifica."""
     for n, agente in enumerate(AGENTI[da:], da):
         if on_agente:
             on_agente(n)
         if not nota:
-            esegui_agente(agente, bibbia)
+            esegui_agente(agente, bibbia, cartella=cartella)
         elif n == da:
-            esegui_agente(agente, bibbia, nota)
+            esegui_agente(agente, bibbia, nota, cartella)
         else:
-            esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}")
+            esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}", cartella)
 
 
-def domande_produttore(idea: str) -> list[str]:
+def domande_produttore(idea: str, impostazioni: dict | None = None, materiali: list[dict] | None = None) -> list[str]:
     sistema = REGOLE_COMUNI + """
 Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
-(durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Formato: {"domande": ["..."]}"""
-    return estrai_json(chiedi_al_modello(sistema, idea)).get("domande", [])
+(durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Non chiedere ciò che il cliente
+ha già deciso nelle impostazioni. Se non manca niente, nessuna domanda. Formato: {"domande": ["..."]}"""
+    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}")).get("domande", [])
 
 
-def brief_produttore(idea: str, risposte: list[tuple[str, str]]) -> dict:
+def brief_produttore(idea: str, risposte: list[tuple[str, str]], impostazioni: dict | None = None,
+                     materiali: list[dict] | None = None) -> dict:
     sistema = REGOLE_COMUNI + """
-Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se l'utente non ha indicato durata o formato,
+Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se il cliente non ha indicato durata o formato,
 scegli tu (default: 30 secondi, 16:9).
-Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9",
-"tono": "", "pubblico": "", "piattaforma": "", "riferimenti_visivi": ""}"""
+Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9", "stile": "",
+"tono": "", "pubblico": "", "piattaforma": "", "lingua_dialoghi": "", "riferimenti_visivi": ""}"""
     domande_e_risposte = "\n".join(f"D: {d}\nR: {r}" for d, r in risposte)
-    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n{domande_e_risposte}"))
+    messaggio = f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}\n\n{domande_e_risposte}"
+    brief = estrai_json(chiedi_al_modello(sistema, messaggio))
+    # Durata e formato decisi dal cliente non si discutono.
+    for chiave in ("durata_secondi", "formato"):
+        if (impostazioni or {}).get(chiave):
+            brief[chiave] = impostazioni[chiave]
+    return brief
 
 
 # ---------------------------------------------------------------------------
@@ -298,12 +421,6 @@ def script_markdown(b: dict) -> str:
 # Higgsfield
 # ---------------------------------------------------------------------------
 
-HF_MODELLO_VIDEO = os.getenv("HIGGSFIELD_VIDEO_MODEL", "")
-HF_MODELLO_IMMAGINI = os.getenv("HIGGSFIELD_IMAGE_MODEL", "bytedance/seedream/v4/text-to-image")
-CREDITI_PER_SECONDO = float(os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO", "0"))
-RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI", "1"))
-
-
 def higgsfield_configurato() -> bool:
     return bool(os.getenv("HF_KEY") or os.getenv("HF_API_KEY"))
 
@@ -355,13 +472,18 @@ def genera_su_higgsfield(modello: str, argomenti: dict, file: Path, estensioni: 
     return True
 
 
-def genera_storyboard(bibbia: dict, cartella: Path) -> None:
+def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
+    """Tutte le inquadrature, oppure solo quelle indicate (per rifarne una sola)."""
+    return [i for i in bibbia["prompt"]["inquadrature"] if not numeri or i["numero"] in numeri]
+
+
+def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> None:
     """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona."""
     if not higgsfield_configurato():
         log("ℹ️  Per lo storyboard serve HF_KEY nel file .env.")
         return
     formato = bibbia["brief"].get("formato", "16:9")
-    for i in bibbia["prompt"]["inquadrature"]:
+    for i in scelte(bibbia, numeri):
         log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
         if genera_su_higgsfield(HF_MODELLO_IMMAGINI, {"prompt": i["prompt"], "aspect_ratio": formato},
@@ -370,12 +492,13 @@ def genera_storyboard(bibbia: dict, cartella: Path) -> None:
     log(f"📁 Storyboard in {cartella}")
 
 
-def stima_budget(bibbia: dict) -> dict:
-    inquadrature = bibbia["prompt"]["inquadrature"]
+def stima_budget(bibbia: dict, numeri: list[int] | None = None) -> dict:
+    inquadrature = scelte(bibbia, numeri) if "prompt" in bibbia else []
     secondi = sum(i["durata_secondi"] for i in inquadrature)
     crediti = secondi * CREDITI_PER_SECONDO if CREDITI_PER_SECONDO else None
     return {"clip": len(inquadrature), "secondi": secondi, "crediti": crediti,
-            "crediti_max": crediti * (1 + RITENTATIVI) if crediti else None, "ritentativi": RITENTATIVI}
+            "crediti_max": crediti * (1 + RITENTATIVI) if crediti else None, "ritentativi": RITENTATIVI,
+            "crediti_per_secondo": CREDITI_PER_SECONDO or None}
 
 
 def budget_ok(bibbia: dict) -> bool:
@@ -410,21 +533,30 @@ Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
         return estrai_json(chiedi_al_modello(sistema, messaggio, fotogrammi))
 
 
-def genera_video(bibbia: dict, cartella: Path) -> None:
-    inquadrature = bibbia["prompt"]["inquadrature"]
+def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> None:
+    inquadrature = scelte(bibbia, numeri)
     formato = bibbia["brief"].get("formato", "16:9")
 
     qc_attivo = bool(shutil.which("ffmpeg"))
     if not qc_attivo:
         log("ℹ️  Senza ffmpeg salto il controllo qualità (brew install ffmpeg).")
 
-    clip, rapporto = [], []
+    file_qc = cartella / "controllo_qualita.json"
+    rifatte = {i["numero"] for i in inquadrature}
+    precedente = json.loads(file_qc.read_text()) if file_qc.exists() else []
+    rapporto = [r for r in precedente if r["inquadratura"] not in rifatte]
     for i in inquadrature:
         prompt = i["prompt"]
         file = cartella / f"clip_{i['numero']:02d}.mp4"
+        tavola = cartella / f"storyboard_{i['numero']:02d}.jpg"
         for tentativo in range(1 + RITENTATIVI):
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             argomenti = {"prompt": prompt, "aspect_ratio": formato, "duration": i["durata_secondi"]}
+            if HF_PARAMETRO_IMMAGINE and tavola.exists():
+                import higgsfield_client
+
+                log("   🖼️  Parto dallo storyboard come primo fotogramma")
+                argomenti[HF_PARAMETRO_IMMAGINE] = higgsfield_client.upload_file(str(tavola))
             if not genera_su_higgsfield(HF_MODELLO_VIDEO, argomenti, file, "mp4|mov|webm", ("video", "videos")):
                 break
             log(f"   ✅ {file.name}")
@@ -438,12 +570,12 @@ def genera_video(bibbia: dict, cartella: Path) -> None:
                 break
             log("   👎 " + "; ".join(esito.get("problemi", [])))
             prompt = esito.get("prompt_corretto") or prompt
-        if file.exists():
-            clip.append(file)
 
     if rapporto:
-        (cartella / "controllo_qualita.json").write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
-    monta(clip, cartella)
+        file_qc.write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
+    # Si rimonta sempre tutto il film, anche quando si è rifatta una sola inquadratura.
+    tutte = [cartella / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
+    monta([c for c in tutte if c.exists()], cartella)
 
 
 def stampa_prompt(bibbia: dict) -> None:
@@ -473,10 +605,16 @@ def monta(clip: list[Path], cartella: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+def primo_mancante(bibbia: dict) -> int | None:
+    """Indice del primo agente che non ha ancora lavorato: None se il film è completo."""
+    return next((n for n, a in enumerate(AGENTI) if a["chiave"] not in bibbia), None)
+
+
 def salva(bibbia: dict, cartella: Path) -> None:
     cartella.mkdir(parents=True, exist_ok=True)
     (cartella / "bibbia.json").write_text(json.dumps(bibbia, ensure_ascii=False, indent=2))
-    (cartella / "script.md").write_text(script_markdown(bibbia))
+    if primo_mancante(bibbia) is None:
+        (cartella / "script.md").write_text(script_markdown(bibbia))
 
 
 def nome_cartella(titolo: str) -> str:
@@ -551,3 +689,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         print("\nCiak, si chiude. 👋")
+    except RuntimeError as e:
+        sys.exit(f"⚠️  {e}")

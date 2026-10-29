@@ -29,27 +29,66 @@ Dopo la tua approvazione:
 cd troupe
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env    # poi apri .env e metti le chiavi
 brew install ffmpeg     # per controllo qualità e montaggio
 ```
 
 ## Interfaccia web
 
 ```bash
-python app.py
+.venv/bin/python app.py
 ```
 
-Si apre il browser su http://localhost:8765. Da lì:
-1. **Racconti l'idea** e rispondi alle domande del produttore.
-2. **Guardi la troupe lavorare**: ogni agente si illumina quando tocca a lui.
-3. **Leggi il film** in quattro schede:
-   - **Sceneggiatura**, impaginata come un copione;
-   - **Inquadrature**, con storyboard, clip e prompt. Ogni prompt si può ritoccare a mano;
-   - **Personaggi e mondo**: cast, costumi, ambienti, look;
-   - **Note della troupe**: script doctor, continuity, controllo qualità.
-4. **Chiedi modifiche** a un agente preciso, **generi lo storyboard** oppure premi **Approva e gira**: prima vedi il budget, poi parte la generazione.
+Si apre il browser su http://localhost:8765.
 
-In alto a destra vedi se agenti, Higgsfield e ffmpeg sono pronti. I progetti restano nella colonna a sinistra.
+### Chiavi: ⚙️ Impostazioni
+Al primo avvio si apre la pagina **Impostazioni**. Lì incolli:
+- la chiave degli agenti (Claude **oppure** OpenAI);
+- la chiave Higgsfield e il modello video.
+
+Ci sono anche i crediti per secondo, per la stima del budget, e quante volte il controllo qualità può rigirare una clip.
+Le chiavi finiscono nel file `troupe/.env`, leggibile solo da te, e valgono subito, senza riavviare.
+
+### Nuovo film
+- **L'idea**, in una frase o una pagina.
+- **Il film**: durata, formato (16:9, 9:16, 1:1, 4:5, 21:9), piattaforma, parole (dialoghi, voce narrante, nessuna), lingua, stile visivo, tono e note per la troupe. Quello che lasci su "decide il produttore" lo sceglie la troupe.
+- **Materiali**: trascini foto e documenti e per ognuno scegli a cosa serve:
+
+| Uso | Chi lo guarda |
+|-----|---------------|
+| 🧑 Personaggio (scrivi chi è nella nota) | Casting, Prompt engineer |
+| 🏙️ Ambiente / location | Scenografo, Direttore della fotografia |
+| 🎨 Stile / moodboard | Scenografo, Direttore della fotografia |
+| 📦 Prodotto / logo | Sceneggiatore, Scenografo, Prompt engineer |
+| 📄 Documento (txt, md, pdf) | Tutta la troupe legge il testo |
+
+- **Salta le domande del produttore**, se hai già deciso tutto.
+
+### Il film, in cinque schede
+- **Sceneggiatura**, impaginata come un copione.
+- **Inquadrature**, con storyboard, clip e prompt ritoccabile. Ogni inquadratura ha i suoi bottoni: rifai lo storyboard, rigira solo quella. Il film si rimonta da solo.
+- **Personaggi e mondo**: cast, costumi, ambienti, look.
+- **Materiali**: quelli del film, più quelli che aggiungi dopo, con un bottone per far rifare il lavoro alla troupe usandoli.
+- **Note della troupe**: script doctor, continuity, controllo qualità e le tue scelte.
+
+### Comandi
+- **✏️ Chiedi una modifica** a un agente preciso: chi viene dopo si adegua.
+- **🖼️ Storyboard**: un'immagine per inquadratura, costa poco e mostra subito il look.
+- **● Approva e gira**: prima vedi clip, secondi e crediti stimati.
+- **⤓ Esporta**:
+  - film `.mp4`;
+  - clip e storyboard `.zip`;
+  - prompt `.txt`, da incollare anche in Higgsfield dentro ChatGPT;
+  - sottotitoli `.srt`;
+  - script `.md`;
+  - copione da stampare o salvare in PDF;
+  - pacchetto completo `.troupe.zip`.
+- **⋯ Gestisci**:
+  - rinomina;
+  - duplica, per provare una variante senza toccare l'originale;
+  - elimina: il film va in `output/.cestino`, da dove si recupera.
+
+Nella colonna a sinistra cerchi tra i film e **importi** un pacchetto `.troupe.zip`, anche arrivato da un altro computer.
+Se la troupe si ferma a metà (chiave mancante, errore), il film resta salvato e un bottone la fa ripartire da dove si era interrotta.
 
 ## Da terminale
 
@@ -69,8 +108,9 @@ Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg`, `con
 
 ## Higgsfield
 
-1. Crea una chiave API dal tuo account Higgsfield e mettila in `HF_KEY` nel formato `chiave:segreto`.
-2. Scegli il modello video dalla loro documentazione e copia il percorso in `HIGGSFIELD_VIDEO_MODEL`.
+1. Crea una chiave API dal tuo account Higgsfield e incollala in Impostazioni (o in `HF_KEY` nel `.env`, formato `chiave:segreto`).
+2. Scegli il modello video dalla loro documentazione e copia il percorso nel campo "Modello video".
+3. Facoltativo: se il modello accetta un'immagine di partenza, scrivi il nome del parametro (es. `image_url`) in "Parametro immagine di partenza". Così ogni clip parte dal suo storyboard, ed è il modo migliore per tenere i personaggi uguali.
 
 Finché uno dei due manca, il programma resta in modalità prova e non consuma crediti.
 Al primo test reale prova un video corto (10 secondi = 2 clip), con `TROUPE_RITENTATIVI=0`.

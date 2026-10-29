@@ -16,34 +16,127 @@
       <span class="ciak" aria-hidden="true"></span>
       TROUPE
     </a>
-    <div class="stato" id="stato"></div>
+    <div class="destra">
+      <div class="stato" id="stato" data-azione="impostazioni" title="Apri le impostazioni"></div>
+      <button class="btn btn-piccolo" data-azione="impostazioni">⚙️ Impostazioni</button>
+    </div>
   </header>
 
   <div class="layout">
     <aside class="lato">
       <button class="btn btn-primario largo" data-azione="nuovo">＋ Nuovo film</button>
+      <input type="search" id="cerca" class="cerca" placeholder="Cerca tra i film…" aria-label="Cerca tra i film">
       <h2 class="etichetta">I tuoi film</h2>
       <nav id="progetti" class="progetti"></nav>
+      <label class="btn btn-piccolo largo importa">
+        ⤒ Importa un progetto (.zip)
+        <input type="file" id="importa" accept=".zip" hidden>
+      </label>
     </aside>
 
     <main id="principale">
       <!-- Nuovo progetto -->
       <section id="vista-nuovo" class="vista">
         <h1 class="titolone">Raccontami la tua idea</h1>
-        <p class="sottotitolo">Una frase o una pagina intera. Il produttore ti farà qualche domanda, poi la troupe si mette al lavoro.</p>
-        <textarea id="idea" rows="6" placeholder="Es. Un vecchio barista di Napoli apre il bar all'alba, e ogni mattina il primo cliente è un gatto che sembra capire tutto…"></textarea>
-        <button class="btn btn-primario" id="chiama-produttore">Chiama il produttore</button>
+        <p class="sottotitolo">Una frase o una pagina intera. Qui sotto puoi fissare le scelte che ti stanno a cuore e dare alla troupe i tuoi materiali: tutto il resto lo decidono loro.</p>
+        <textarea id="idea" rows="5" placeholder="Es. Un vecchio barista di Napoli apre il bar all'alba, e ogni mattina il primo cliente è un gatto che sembra capire tutto…"></textarea>
+
+        <h2 class="titoletto">Il film</h2>
+        <div class="campi">
+          <label>Durata
+            <select data-impostazione="durata_secondi">
+              <option value="">Decide il produttore</option>
+              <option value="10">10 secondi</option>
+              <option value="15">15 secondi</option>
+              <option value="20">20 secondi</option>
+              <option value="30">30 secondi</option>
+              <option value="45">45 secondi</option>
+              <option value="60">1 minuto</option>
+              <option value="90">1 minuto e mezzo</option>
+              <option value="120">2 minuti</option>
+            </select>
+          </label>
+          <label>Piattaforma
+            <select data-impostazione="piattaforma">
+              <option value="">Decide il produttore</option>
+              <option>Instagram / TikTok</option>
+              <option>YouTube</option>
+              <option>Spot pubblicitario</option>
+              <option>Sito web</option>
+              <option>Presentazione</option>
+              <option>Festival / cortometraggio</option>
+            </select>
+          </label>
+          <label>Parole
+            <select data-impostazione="parlato">
+              <option value="">Decide lo sceneggiatore</option>
+              <option>Dialoghi</option>
+              <option>Voce narrante</option>
+              <option>Dialoghi e voce narrante</option>
+              <option>Nessuna parola, solo immagini</option>
+            </select>
+          </label>
+          <label>Lingua dei dialoghi
+            <input data-impostazione="lingua_dialoghi" value="italiano">
+          </label>
+          <label>Stile visivo
+            <input data-impostazione="stile" list="stili" placeholder="Es. cinematografico realistico">
+          </label>
+          <label>Tono
+            <input data-impostazione="tono" list="toni" placeholder="Es. ironico e poetico">
+          </label>
+        </div>
+        <div class="campo-largo">
+          <span class="lbl-campo">Formato</span>
+          <div class="segmenti" role="radiogroup" aria-label="Formato">
+            <label><input type="radio" name="formato" value="" checked><span>Decide il produttore</span></label>
+            <label><input type="radio" name="formato" value="16:9"><span><i class="forma" style="--r:16/9"></i>16:9 orizzontale</span></label>
+            <label><input type="radio" name="formato" value="9:16"><span><i class="forma" style="--r:9/16"></i>9:16 verticale</span></label>
+            <label><input type="radio" name="formato" value="1:1"><span><i class="forma" style="--r:1/1"></i>1:1 quadrato</span></label>
+            <label><input type="radio" name="formato" value="4:5"><span><i class="forma" style="--r:4/5"></i>4:5 post</span></label>
+            <label><input type="radio" name="formato" value="21:9"><span><i class="forma" style="--r:21/9"></i>21:9 cinema</span></label>
+          </div>
+        </div>
+        <label class="campo-largo">Note per la troupe
+          <textarea data-impostazione="note" rows="2" placeholder="Riferimenti, cose da evitare, obblighi (es. logo nell'ultima inquadratura, niente animali parlanti…)"></textarea>
+        </label>
+
+        <h2 class="titoletto">Materiali</h2>
+        <p class="sottotitolo">Foto dei personaggi, dei luoghi, una moodboard, il prodotto o il logo, una sceneggiatura o un brief (txt, md, pdf). Gli agenti li guardano davvero: il casting copia i volti, lo scenografo i luoghi, il direttore della fotografia lo stile.</p>
+        <div class="zona-materiali" data-zona="nuovo">
+          <div id="materiali-nuovi" class="materiali-elenco"></div>
+          <label class="trascina">
+            <input type="file" multiple accept="image/*,.heic,.txt,.md,.pdf" data-carica="nuovo" hidden>
+            <strong>Trascina qui i file</strong> oppure clicca per sceglierli
+          </label>
+        </div>
+
+        <div class="partenza">
+          <label class="spunta"><input type="checkbox" id="salta-domande"> Salta le domande del produttore</label>
+          <button class="btn btn-primario btn-grande" id="chiama-produttore">Chiama il produttore</button>
+        </div>
 
         <div id="domande" class="domande" hidden>
           <h2 class="titoletto">🎩 Il produttore chiede</h2>
           <div id="elenco-domande"></div>
           <button class="btn btn-primario btn-grande" id="si-gira">🎬 Ciak, si gira!</button>
         </div>
+
+        <datalist id="stili">
+          <option>Cinematografico realistico</option><option>Spot pubblicitario patinato</option>
+          <option>Documentario</option><option>Animazione 3D</option><option>Anime</option>
+          <option>Noir in bianco e nero</option><option>Vintage anni '70</option><option>Videoclip musicale</option>
+          <option>Horror</option><option>Fantasy</option><option>Fantascienza</option><option>Stop motion</option>
+        </datalist>
+        <datalist id="toni">
+          <option>Ironico</option><option>Poetico</option><option>Epico</option><option>Drammatico</option>
+          <option>Inquietante</option><option>Emozionante</option><option>Divertente</option><option>Elegante</option>
+        </datalist>
       </section>
 
-      <!-- Troupe al lavoro / lavori in corso -->
+      <!-- Troupe al lavoro -->
       <section id="vista-lavoro" class="vista" hidden>
-        <h1 class="titolone" id="lavoro-titolo">La troupe è al lavoro</h1>
+        <h1 class="titolone">La troupe è al lavoro</h1>
         <div id="troupe" class="troupe"></div>
         <pre id="registro" class="registro"></pre>
         <div id="lavoro-errore" class="errore" hidden></div>
@@ -51,11 +144,18 @@
 
       <!-- Progetto -->
       <section id="vista-progetto" class="vista" hidden></section>
+
+      <!-- Impostazioni -->
+      <section id="vista-impostazioni" class="vista" hidden>
+        <h1 class="titolone">Impostazioni</h1>
+        <p class="sottotitolo">Le chiavi restano solo su questo Mac, nel file <code>troupe/.env</code>. Le modifiche valgono subito, senza riavviare.</p>
+        <form id="form-impostazioni" class="impostazioni"></form>
+      </section>
     </main>
   </div>
 
   <dialog id="dialogo-modifica" class="dialogo">
-    <form method="dialog" id="form-modifica">
+    <form method="dialog">
       <h2 class="titoletto">Chiedi una modifica</h2>
       <p class="sottotitolo">L'agente rifà la sua parte e chi viene dopo di lui nella catena si adegua.</p>
       <label>A chi la chiedi?
@@ -73,11 +173,23 @@
 
   <dialog id="dialogo-genera" class="dialogo">
     <form method="dialog">
-      <h2 class="titoletto">💰 Prima di girare</h2>
+      <h2 class="titoletto" id="genera-titolo">💰 Prima di girare</h2>
       <div id="budget"></div>
       <div class="azioni-dialogo">
         <button class="btn" value="annulla">Annulla</button>
-        <button class="btn btn-rec" value="ok">● Gira il video</button>
+        <button class="btn btn-rec" value="ok">● Gira</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialogo-domanda" class="dialogo">
+    <form method="dialog">
+      <h2 class="titoletto" id="domanda-titolo"></h2>
+      <p class="sottotitolo" id="domanda-testo"></p>
+      <input id="domanda-campo" hidden>
+      <div class="azioni-dialogo">
+        <button class="btn" value="annulla" formnovalidate>Annulla</button>
+        <button class="btn btn-primario" value="ok" id="domanda-ok">Conferma</button>
       </div>
     </form>
   </dialog>

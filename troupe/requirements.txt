@@ -4,3 +4,4 @@ higgsfield-client
 python-dotenv
 fastapi
 uvicorn
+pypdf

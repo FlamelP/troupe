@@ -4,16 +4,22 @@ Uso:
     python app.py          # apre http://localhost:8765 nel browser
 """
 
+import base64
 import json
+import os
+import re
+import shutil
 import threading
+import time
 import traceback
 import uuid
 import webbrowser
+import zipfile
 from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -21,6 +27,7 @@ import studio
 
 QUI = Path(__file__).parent
 OUTPUT = QUI / "output"
+FILE_ENV = QUI / ".env"
 PORTA = 8765
 
 app = FastAPI(title="Troupe")
@@ -72,6 +79,11 @@ def carica(progetto: str) -> dict:
     return json.loads((cartella(progetto) / "bibbia.json").read_text())
 
 
+def libero(progetto: str) -> None:
+    if progetto in occupati:
+        raise HTTPException(409, "La troupe sta lavorando su questo progetto: riprova quando ha finito.")
+
+
 def cartella_libera(titolo: str) -> Path:
     base = studio.nome_cartella(titolo)
     nome, n = base, 2
@@ -81,17 +93,120 @@ def cartella_libera(titolo: str) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# API
+# Impostazioni (chiavi e modelli), salvate nel file .env
+# ---------------------------------------------------------------------------
+
+# (gruppo, variabile, etichetta, segreta, aiuto)
+IMPOSTAZIONI = [
+    ("Agenti", "ANTHROPIC_API_KEY", "Chiave Anthropic (Claude)", True, "Da console.anthropic.com → API Keys. Basta questa oppure quella OpenAI."),
+    ("Agenti", "OPENAI_API_KEY", "Chiave OpenAI", True, "Da platform.openai.com → API keys. Usata solo se manca quella di Claude."),
+    ("Agenti", "TROUPE_CLAUDE_MODEL", "Modello Claude", False, "Lascia vuoto per il predefinito (claude-opus-5-5)."),
+    ("Agenti", "TROUPE_OPENAI_MODEL", "Modello OpenAI", False, "Lascia vuoto per il predefinito (gpt-5)."),
+    ("Higgsfield", "HF_KEY", "Chiave Higgsfield", True, "Nel formato chiave:segreto, dalla sezione API del tuo account Higgsfield."),
+    ("Higgsfield", "HIGGSFIELD_VIDEO_MODEL", "Modello video", False, "Il percorso del modello copiato dalla documentazione Higgsfield."),
+    ("Higgsfield", "HIGGSFIELD_IMAGE_MODEL", "Modello per lo storyboard", False, "Lascia vuoto per il predefinito (bytedance/seedream/v4/text-to-image)."),
+    ("Higgsfield", "HIGGSFIELD_VIDEO_IMAGE_PARAM", "Parametro immagine di partenza", False,
+     "Se il modello video accetta un'immagine iniziale (es. image_url), lo storyboard diventa il primo fotogramma della clip."),
+    ("Budget", "HIGGSFIELD_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Serve solo per la stima prima di girare."),
+    ("Budget", "TROUPE_RITENTATIVI", "Rigenerazioni del controllo qualità", False, "Quante volte rifare una clip bocciata (0 = mai, predefinito 1)."),
+]
+NUMERICHE = {"HIGGSFIELD_CREDITI_PER_SECONDO": float, "TROUPE_RITENTATIVI": int}
+
+
+def scrivi_env(valori: dict[str, str]) -> None:
+    """Aggiorna le righe esistenti (anche quelle commentate) e aggiunge le nuove in fondo."""
+    righe = FILE_ENV.read_text().splitlines() if FILE_ENV.exists() else []
+    for chiave, valore in valori.items():
+        nuova = f"{chiave}={valore}"
+        for n, riga in enumerate(righe):
+            if re.match(rf"^\s*#?\s*{chiave}\s*=", riga):
+                righe[n] = nuova
+                break
+        else:
+            righe.append(nuova)
+    FILE_ENV.write_text("\n".join(righe) + "\n")
+    FILE_ENV.chmod(0o600)
+
+
+class NuoveImpostazioni(BaseModel):
+    valori: dict[str, str] = {}
+    cancella: list[str] = []
+
+
+@app.get("/api/impostazioni")
+def leggi_impostazioni():
+    campi = []
+    for gruppo, chiave, etichetta, segreta, aiuto in IMPOSTAZIONI:
+        valore = os.getenv(chiave, "")
+        campo = {"gruppo": gruppo, "chiave": chiave, "etichetta": etichetta, "segreta": segreta, "aiuto": aiuto}
+        if segreta:
+            campo.update(impostata=bool(valore), anteprima=f"…{valore[-4:]}" if len(valore) > 8 else "")
+        else:
+            campo["valore"] = valore
+        campi.append(campo)
+    return campi
+
+
+@app.put("/api/impostazioni")
+def salva_impostazioni(corpo: NuoveImpostazioni):
+    ammesse = {c[1]: c for c in IMPOSTAZIONI}
+    da_scrivere = {}
+    for chiave, valore in corpo.valori.items():
+        if chiave not in ammesse:
+            continue
+        valore = valore.strip().replace("\n", "")
+        if ammesse[chiave][3] and not valore:
+            continue  # chiave segreta lasciata vuota: resta quella di prima
+        if valore and chiave in NUMERICHE:
+            try:
+                NUMERICHE[chiave](valore)
+            except ValueError:
+                raise HTTPException(400, f"«{ammesse[chiave][2]}» deve essere un numero.")
+        da_scrivere[chiave] = valore
+    for chiave in corpo.cancella:
+        if chiave in ammesse:
+            da_scrivere[chiave] = ""
+    scrivi_env(da_scrivere)
+    for chiave, valore in da_scrivere.items():
+        if valore:
+            os.environ[chiave] = valore
+        else:
+            os.environ.pop(chiave, None)
+    studio.ricarica_impostazioni()
+    return leggi_impostazioni()
+
+
+# ---------------------------------------------------------------------------
+# Progetti
 # ---------------------------------------------------------------------------
 
 
-class Idea(BaseModel):
+class MaterialeInfo(BaseModel):
+    """Descrizione di un materiale prima del caricamento, per far domande sensate al produttore."""
+    nome: str
+    uso: str = "documento"
+    nota: str = ""
+    testo: str | None = None
+
+
+class Materiale(BaseModel):
+    nome: str
+    dati: str  # base64
+    uso: str = "documento"
+    nota: str = ""
+
+
+class Domande(BaseModel):
     idea: str
+    impostazioni: dict = {}
+    materiali: list[MaterialeInfo] = []
 
 
 class NuovoProgetto(BaseModel):
     idea: str
     risposte: list[tuple[str, str]] = []
+    impostazioni: dict = {}
+    materiali: list[Materiale] = []
 
 
 class Modifica(BaseModel):
@@ -103,56 +218,114 @@ class Prompt(BaseModel):
     prompt: str
 
 
+class Rinomina(BaseModel):
+    titolo: str
+
+
+class Scelta(BaseModel):
+    numeri: list[int] | None = None
+
+
+class NuoviMateriali(BaseModel):
+    materiali: list[Materiale]
+
+
+class Importa(BaseModel):
+    nome: str
+    dati: str  # zip in base64
+
+
+def salva_materiali(c: Path, materiali: list[Materiale]) -> list[dict]:
+    voci = []
+    for m in materiali:
+        try:
+            dati = base64.b64decode(m.dati.split(",", 1)[-1])
+        except ValueError:
+            raise HTTPException(400, f"Il file {m.nome} non è leggibile.")
+        voci.append(studio.aggiungi_materiale(c, m.nome, dati, m.uso, m.nota))
+    return voci
+
+
 @app.get("/api/stato")
 def stato():
     agenti = [{"nome": "Produttore"}] + [{"nome": a["nome"]} for a in studio.AGENTI]
-    return {**studio.configurazione(), "agenti": agenti}
+    return {**studio.configurazione(), "agenti": agenti, "usi_materiale": studio.USI_MATERIALE}
 
 
 @app.get("/api/progetti")
 def elenco_progetti():
     progetti = []
     for bibbia_file in sorted(OUTPUT.glob("*/bibbia.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        c = bibbia_file.parent
         brief = json.loads(bibbia_file.read_text()).get("brief", {})
-        progetti.append({"id": bibbia_file.parent.name, "titolo": brief.get("titolo", bibbia_file.parent.name),
-                         "logline": brief.get("logline", ""), "film": (bibbia_file.parent / "film.mp4").exists(),
-                         "in_lavorazione": bibbia_file.parent.name in occupati})
+        copertina = next(iter(sorted(c.glob("storyboard_*.jpg"))), None)
+        progetti.append({"id": c.name, "titolo": brief.get("titolo", c.name), "logline": brief.get("logline", ""),
+                         "film": (c / "film.mp4").exists(), "in_lavorazione": c.name in occupati,
+                         "copertina": copertina.name if copertina else None,
+                         "modificato": bibbia_file.stat().st_mtime})
     return progetti
 
 
 @app.get("/api/progetti/{progetto}")
 def dettaglio_progetto(progetto: str):
     c = cartella(progetto)
+    bibbia = carica(progetto)
     qc = c / "controllo_qualita.json"
+    materiali = []
+    for voce in bibbia.get("materiali", []):
+        anteprima = c / "materiali" / ".ai" / f"{Path(voce['file']).stem}.jpg"
+        materiali.append({**{k: v for k, v in voce.items() if k != "testo"}, "ha_testo": bool(voce.get("testo")),
+                          "anteprima": f"materiali/.ai/{anteprima.name}" if anteprima.exists() else
+                          (f"materiali/{voce['file']}" if voce["tipo"] == "immagine" else None)})
     return {
         "id": progetto,
-        "bibbia": carica(progetto),
+        "bibbia": bibbia,
+        "materiali": materiali,
         "file": sorted(f.name for f in c.iterdir() if f.suffix in (".mp4", ".jpg", ".md")),
         "controllo_qualita": json.loads(qc.read_text()) if qc.exists() else [],
-        "budget": studio.stima_budget(carica(progetto)),
+        "budget": studio.stima_budget(bibbia),
         "lavoro": occupati.get(progetto),
+        "da_completare": studio.primo_mancante(bibbia),
     }
 
 
 @app.post("/api/domande")
-def domande(corpo: Idea):
+def domande(corpo: Domande):
     if not corpo.idea.strip():
         raise HTTPException(400, "Scrivi prima la tua idea.")
-    return {"domande": studio.domande_produttore(corpo.idea)}
+    materiali = [{"file": m.nome, "uso": m.uso, "nota": m.nota, "tipo": "testo" if m.testo else "immagine",
+                  "testo": m.testo} for m in corpo.materiali]
+    try:
+        return {"domande": studio.domande_produttore(corpo.idea, corpo.impostazioni, materiali)}
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/progetti")
 def crea_progetto(corpo: NuovoProgetto):
+    if not corpo.idea.strip():
+        raise HTTPException(400, "Scrivi prima la tua idea.")
+    # I materiali vanno salvati subito; la cartella prende il nome del film quando il produttore sceglie il titolo.
+    provvisoria = OUTPUT / f".nuovo-{uuid.uuid4().hex[:8]}"
+    provvisoria.mkdir(parents=True)
+    voci = salva_materiali(provvisoria, corpo.materiali)
+
     def lavoro_troupe(lavoro):
-        lavoro["agente"] = 0
-        studio.log("🎩 Il produttore scrive il brief...")
-        bibbia = {"idea": corpo.idea, "brief": studio.brief_produttore(corpo.idea, corpo.risposte)}
-        c = cartella_libera(bibbia["brief"].get("titolo", "progetto"))
-        lavoro["progetto"] = c.name
-        with blocco:
-            occupati[c.name] = lavoro["id"]
-        studio.lavora_troupe(bibbia, on_agente=lambda n: lavoro.update(agente=n + 1))
-        studio.salva(bibbia, c)
+        try:
+            lavoro["agente"] = 0
+            studio.log("🎩 Il produttore scrive il brief...")
+            brief = studio.brief_produttore(corpo.idea, corpo.risposte, corpo.impostazioni, voci)
+            bibbia = {"idea": corpo.idea, "impostazioni": corpo.impostazioni, "materiali": voci, "brief": brief}
+            with blocco:
+                c = cartella_libera(brief.get("titolo", "progetto"))
+                provvisoria.rename(c)
+                lavoro["progetto"] = c.name
+                occupati[c.name] = lavoro["id"]
+            # Salvato a ogni passo: se un agente fallisce, il lavoro fatto non va perso e si può riprendere.
+            studio.lavora_troupe(bibbia, on_agente=lambda n: (lavoro.update(agente=n + 1), studio.salva(bibbia, c)), cartella=c)
+            studio.salva(bibbia, c)
+        finally:
+            shutil.rmtree(provvisoria, ignore_errors=True)
 
     return avvia_lavoro("troupe", None, lavoro_troupe)
 
@@ -164,17 +337,31 @@ def modifica(progetto: str, corpo: Modifica):
     bibbia, c = carica(progetto), cartella(progetto)
 
     def lavoro_modifica(lavoro):
-        studio.lavora_troupe(bibbia, corpo.agente, corpo.nota, on_agente=lambda n: lavoro.update(agente=n + 1))
+        studio.lavora_troupe(bibbia, corpo.agente, corpo.nota, on_agente=lambda n: lavoro.update(agente=n + 1), cartella=c)
         studio.salva(bibbia, c)
 
     return avvia_lavoro("troupe", progetto, lavoro_modifica)
 
 
+@app.post("/api/progetti/{progetto}/riprendi")
+def riprendi(progetto: str):
+    """Fa ripartire la troupe da dove si era fermata (per esempio dopo un errore o una chiave mancante)."""
+    bibbia, c = carica(progetto), cartella(progetto)
+    da = studio.primo_mancante(bibbia)
+    if da is None:
+        raise HTTPException(400, "La troupe ha già finito questo film.")
+
+    def lavoro_ripresa(lavoro):
+        studio.lavora_troupe(bibbia, da, on_agente=lambda n: (lavoro.update(agente=n + 1), studio.salva(bibbia, c)), cartella=c)
+        studio.salva(bibbia, c)
+
+    return avvia_lavoro("troupe", progetto, lavoro_ripresa)
+
+
 @app.put("/api/progetti/{progetto}/prompt/{numero}")
 def modifica_prompt(progetto: str, numero: int, corpo: Prompt):
     """Ritocco a mano di un singolo prompt, senza scomodare la troupe."""
-    if progetto in occupati:
-        raise HTTPException(409, "La troupe sta lavorando su questo progetto: riprova tra poco.")
+    libero(progetto)
     bibbia = carica(progetto)
     for i in bibbia["prompt"]["inquadrature"]:
         if i["numero"] == numero:
@@ -184,25 +371,83 @@ def modifica_prompt(progetto: str, numero: int, corpo: Prompt):
     raise HTTPException(404, "Inquadratura non trovata.")
 
 
+@app.patch("/api/progetti/{progetto}")
+def rinomina(progetto: str, corpo: Rinomina):
+    libero(progetto)
+    if not corpo.titolo.strip():
+        raise HTTPException(400, "Il titolo non può essere vuoto.")
+    bibbia = carica(progetto)
+    bibbia["brief"]["titolo"] = corpo.titolo.strip()
+    studio.salva(bibbia, cartella(progetto))
+    return {"id": progetto}
+
+
+@app.post("/api/progetti/{progetto}/duplica")
+def duplica(progetto: str):
+    bibbia = carica(progetto)
+    titolo = f"{bibbia['brief'].get('titolo', progetto)} (copia)"
+    nuova = cartella_libera(titolo)
+    shutil.copytree(cartella(progetto), nuova)
+    bibbia["brief"]["titolo"] = titolo
+    studio.salva(bibbia, nuova)
+    return {"id": nuova.name}
+
+
+@app.delete("/api/progetti/{progetto}")
+def elimina(progetto: str):
+    """Non cancella davvero: sposta il film nel cestino, output/.cestino."""
+    libero(progetto)
+    cestino = OUTPUT / ".cestino"
+    cestino.mkdir(exist_ok=True)
+    cartella(progetto).rename(cestino / f"{progetto}-{time.strftime('%Y%m%d-%H%M%S')}")
+    return {"ok": True}
+
+
+# --- Materiali ---------------------------------------------------------------
+
+
+@app.post("/api/progetti/{progetto}/materiali")
+def aggiungi_materiali(progetto: str, corpo: NuoviMateriali):
+    libero(progetto)
+    c, bibbia = cartella(progetto), carica(progetto)
+    bibbia.setdefault("materiali", []).extend(salva_materiali(c, corpo.materiali))
+    studio.salva(bibbia, c)
+    return dettaglio_progetto(progetto)
+
+
+@app.delete("/api/progetti/{progetto}/materiali/{nome}")
+def togli_materiale(progetto: str, nome: str):
+    libero(progetto)
+    c, bibbia = cartella(progetto), carica(progetto)
+    bibbia["materiali"] = [v for v in bibbia.get("materiali", []) if v["file"] != nome]
+    for file in (c / "materiali" / Path(nome).name, c / "materiali" / ".ai" / f"{Path(nome).stem}.jpg"):
+        file.unlink(missing_ok=True)
+    studio.salva(bibbia, c)
+    return dettaglio_progetto(progetto)
+
+
+# --- Higgsfield --------------------------------------------------------------
+
+
 def richiedi_higgsfield(serve_modello_video: bool):
     if not studio.higgsfield_configurato():
-        raise HTTPException(400, "Higgsfield non è configurato: aggiungi HF_KEY nel file .env e riavvia.")
+        raise HTTPException(400, "Higgsfield non è collegato: aggiungi la chiave in Impostazioni.")
     if serve_modello_video and not studio.HF_MODELLO_VIDEO:
-        raise HTTPException(400, "Manca HIGGSFIELD_VIDEO_MODEL nel file .env: copia lì il modello video scelto e riavvia.")
+        raise HTTPException(400, "Manca il modello video: sceglilo in Impostazioni.")
 
 
 @app.post("/api/progetti/{progetto}/storyboard")
-def storyboard(progetto: str):
+def storyboard(progetto: str, corpo: Scelta = Scelta()):
     richiedi_higgsfield(False)
     bibbia, c = carica(progetto), cartella(progetto)
-    return avvia_lavoro("storyboard", progetto, lambda _: studio.genera_storyboard(bibbia, c))
+    return avvia_lavoro("storyboard", progetto, lambda _: studio.genera_storyboard(bibbia, c, corpo.numeri))
 
 
 @app.post("/api/progetti/{progetto}/genera")
-def genera(progetto: str):
+def genera(progetto: str, corpo: Scelta = Scelta()):
     richiedi_higgsfield(True)
     bibbia, c = carica(progetto), cartella(progetto)
-    return avvia_lavoro("video", progetto, lambda _: studio.genera_video(bibbia, c))
+    return avvia_lavoro("video", progetto, lambda _: studio.genera_video(bibbia, c, corpo.numeri))
 
 
 @app.get("/api/lavori/{lavoro_id}")
@@ -212,10 +457,104 @@ def stato_lavoro(lavoro_id: str):
     return lavori[lavoro_id]
 
 
-@app.get("/media/{progetto}/{nome}")
-def media(progetto: str, nome: str):
-    file = cartella(progetto) / Path(nome).name
-    if not file.exists():
+# --- Esportazioni e importazione ---------------------------------------------
+
+
+def tempo_srt(secondi: float) -> str:
+    ms = int(round(secondi * 1000))
+    return f"{ms // 3_600_000:02d}:{ms // 60_000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def sottotitoli(bibbia: dict) -> str:
+    """Una battuta per inquadratura, con i tempi presi dalle durate della regia."""
+    blocchi, inizio = [], 0.0
+    for i in bibbia["regia"]["inquadrature"]:
+        durata = float(i.get("durata_secondi") or 0)
+        if i.get("battuta"):
+            blocchi.append(f"{len(blocchi) + 1}\n{tempo_srt(inizio + 0.3)} --> {tempo_srt(inizio + durata - 0.2)}\n{i['battuta']}\n")
+        inizio += durata
+    return "\n".join(blocchi)
+
+
+def elenco_prompt(bibbia: dict) -> str:
+    formato = bibbia["brief"].get("formato", "16:9")
+    righe = [f"{bibbia['brief'].get('titolo', '')} — prompt per Higgsfield ({formato})", ""]
+    for i in bibbia["prompt"]["inquadrature"]:
+        righe += [f"#{i['numero']} · {i['durata_secondi']}s", i["prompt"], ""]
+    return "\n".join(righe)
+
+
+def comprimi(c: Path, file: list[Path], nome: str) -> Path:
+    uscita = OUTPUT / ".esportazioni" / nome
+    uscita.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(uscita, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in file:
+            z.write(f, f.relative_to(c))
+    return uscita
+
+
+@app.get("/api/progetti/{progetto}/esporta/{tipo}")
+def esporta(progetto: str, tipo: str):
+    c, bibbia = cartella(progetto), carica(progetto)
+    base = studio.nome_cartella(bibbia["brief"].get("titolo", progetto))
+    allegato = lambda nome: {"Content-Disposition": f'attachment; filename="{nome}"'}
+
+    if tipo == "film":
+        if not (c / "film.mp4").exists():
+            raise HTTPException(404, "Il film non è ancora stato montato.")
+        return FileResponse(c / "film.mp4", filename=f"{base}.mp4")
+    if tipo == "script":
+        return FileResponse(c / "script.md", filename=f"{base}-script.md")
+    if tipo == "prompt":
+        return PlainTextResponse(elenco_prompt(bibbia), headers=allegato(f"{base}-prompt.txt"))
+    if tipo == "srt":
+        return PlainTextResponse(sottotitoli(bibbia), headers=allegato(f"{base}.srt"))
+    if tipo == "media":
+        file = sorted(c.glob("clip_*.mp4")) + sorted(c.glob("storyboard_*.jpg")) + sorted(c.glob("film.mp4"))
+        if not file:
+            raise HTTPException(404, "Non ci sono ancora clip o storyboard da esportare.")
+        return FileResponse(comprimi(c, file, f"{base}-media.zip"), filename=f"{base}-media.zip")
+    if tipo == "pacchetto":
+        file = [f for f in c.rglob("*") if f.is_file() and ".ai" not in f.parts]
+        return FileResponse(comprimi(c, file, f"{base}.troupe.zip"), filename=f"{base}.troupe.zip")
+    raise HTTPException(404, "Esportazione sconosciuta.")
+
+
+@app.post("/api/importa")
+def importa(corpo: Importa):
+    """Riapre un pacchetto .troupe.zip esportato da Troupe (anche da un altro computer)."""
+    archivio = OUTPUT / ".esportazioni" / f"importa-{uuid.uuid4().hex[:8]}.zip"
+    archivio.parent.mkdir(parents=True, exist_ok=True)
+    archivio.write_bytes(base64.b64decode(corpo.dati.split(",", 1)[-1]))
+    try:
+        with zipfile.ZipFile(archivio) as z:
+            nomi = z.namelist()
+            bibbie = sorted((n for n in nomi if n.endswith("bibbia.json")), key=len)
+            if not bibbie:
+                raise HTTPException(400, "Questo zip non contiene un progetto di Troupe.")
+            radice = bibbie[0][: -len("bibbia.json")]
+            bibbia = json.loads(z.read(bibbie[0]))
+            destinazione = cartella_libera(bibbia.get("brief", {}).get("titolo", Path(corpo.nome).stem))
+            for nome in nomi:
+                if not nome.startswith(radice) or nome.endswith("/"):
+                    continue
+                file = (destinazione / nome[len(radice):]).resolve()
+                if destinazione.resolve() not in file.parents:
+                    continue  # percorsi che escono dalla cartella: ignorati
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(z.read(nome))
+    except zipfile.BadZipFile:
+        raise HTTPException(400, "Il file non è uno zip valido.")
+    finally:
+        archivio.unlink(missing_ok=True)
+    return {"id": destinazione.name}
+
+
+@app.get("/media/{progetto}/{percorso:path}")
+def media(progetto: str, percorso: str):
+    c = cartella(progetto)
+    file = (c / percorso).resolve()
+    if c not in file.parents or not file.is_file():
         raise HTTPException(404)
     return FileResponse(file)
 
