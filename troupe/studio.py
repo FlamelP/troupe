@@ -15,8 +15,9 @@ import subprocess
 import sys
 import tempfile
 import threading
-import urllib.request
 from pathlib import Path
+
+from motori import MOTORI
 
 try:
     from dotenv import load_dotenv
@@ -44,17 +45,19 @@ def log(messaggio: str) -> None:
 
 def ricarica_impostazioni() -> None:
     """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
-    global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, HF_MODELLO_VIDEO, HF_MODELLO_IMMAGINI, HF_PARAMETRO_IMMAGINE
+    global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, MOTORE_VIDEO, MODELLO_VIDEO, MODELLO_IMMAGINI, PARTI_DA_STORYBOARD
     global CREDITI_PER_SECONDO, RITENTATIVI
     # "anthropic" o "openai"; vuoto = la prima che ha una chiave
     FORNITORE = (os.getenv("TROUPE_PROVIDER") or "").strip().lower()
     CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
     OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL") or "gpt-5"
-    HF_MODELLO_VIDEO = os.getenv("HIGGSFIELD_VIDEO_MODEL", "")
-    HF_MODELLO_IMMAGINI = os.getenv("HIGGSFIELD_IMAGE_MODEL") or "bytedance/seedream/v4/text-to-image"
-    # Se impostato (es. "image_url"), lo storyboard di un'inquadratura diventa il primo fotogramma del video.
-    HF_PARAMETRO_IMMAGINE = os.getenv("HIGGSFIELD_VIDEO_IMAGE_PARAM", "")
-    CREDITI_PER_SECONDO = float(os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO") or 0)
+    # I nomi HIGGSFIELD_* sono quelli delle prime versioni: li leggiamo ancora se ci sono.
+    MOTORE_VIDEO = os.getenv("TROUPE_MOTORE_VIDEO") or "higgsfield"
+    MODELLO_VIDEO = os.getenv("TROUPE_MODELLO_VIDEO") or os.getenv("HIGGSFIELD_VIDEO_MODEL") or ""
+    MODELLO_IMMAGINI = os.getenv("TROUPE_MODELLO_IMMAGINI") or os.getenv("HIGGSFIELD_IMAGE_MODEL") or ""
+    # Se il modello lo permette, la tavola dello storyboard diventa il primo fotogramma della clip.
+    PARTI_DA_STORYBOARD = (os.getenv("TROUPE_PARTI_DA_STORYBOARD") or "si") == "si"
+    CREDITI_PER_SECONDO = float(os.getenv("TROUPE_CREDITI_PER_SECONDO") or os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO") or 0)
     RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI") or 1)
 
 
@@ -141,7 +144,7 @@ def estrai_json(testo: str):
 # Gli agenti della troupe
 # ---------------------------------------------------------------------------
 
-REGOLE_COMUNI = """Lavori in una troupe che prepara un video generato con AI (Higgsfield).
+REGOLE_COMUNI = """Lavori in una troupe che prepara un video generato con AI.
 Ricevi la "bibbia di produzione" in JSON con il lavoro dei colleghi che ti precedono.
 Rispetta le loro scelte, aggiungi solo la tua parte e rispondi SOLO con JSON valido, senza commenti.
 Le "impostazioni" e i "materiali" nella bibbia vengono dal cliente: rispettali, hanno la priorità sulle tue idee.
@@ -225,7 +228,7 @@ Formato: {"schema_generale": "", "inquadrature": [{"numero": 1, "luce": ""}]}"""
         "chiave": "prompt",
         "nome": "Prompt engineer",
         "vede": ["personaggio", "prodotto"],
-        "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per Higgsfield.
+        "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per il modello video.
 Ogni prompt è autosufficiente e segue quest'ordine: inquadratura e movimento di camera; soggetto con la
 scheda_visiva_en COMPLETA del casting e il costume_en; azione e recitazione; ambiente_en; luce; ottica,
 look, palette. Massimo ~120 parole. Niente nomi propri dei personaggi (descrivili), niente persone reali,
@@ -342,6 +345,8 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | N
     if didascalie:
         messaggio += "\n\nIMMAGINI ALLEGATE DAL CLIENTE (nell'ordine):\n" + "\n".join(didascalie)
 
+    if agente["chiave"] in ("regia", "prompt", "continuity") and (vincoli := vincoli_video()):
+        messaggio += f"\n\n{vincoli}"
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
     sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
@@ -451,59 +456,50 @@ def script_markdown(b: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Higgsfield
+# Motore video (Higgsfield oggi, un altro domani: vedi motori.py)
 # ---------------------------------------------------------------------------
 
-def higgsfield_configurato() -> bool:
-    return bool(os.getenv("HF_KEY") or os.getenv("HF_API_KEY"))
+
+def motore():
+    return MOTORI.get(MOTORE_VIDEO) or MOTORI["higgsfield"]
+
+
+def video_collegato() -> bool:
+    return motore().configurato()
+
+
+def info_modello_video() -> dict | None:
+    return motore().modello(MODELLO_VIDEO) if MODELLO_VIDEO else None
+
+
+def vincoli_video() -> str:
+    """Cosa sa fare il modello video scelto: regista e prompt engineer devono restarci dentro."""
+    info = info_modello_video()
+    if not info:
+        return ""
+    durate = info["durate"]
+    if not durate:
+        testo_durate = ""
+    elif durate == list(range(durate[0], durate[-1] + 1)) and len(durate) > 2:
+        testo_durate = f"Ogni inquadratura deve durare tra {durate[0]} e {durate[-1]} secondi (numeri interi)."
+    else:
+        elenco = ", ".join(map(str, durate[:-1])) + f" o {durate[-1]}" if len(durate) > 1 else str(durate[0])
+        testo_durate = f"Ogni inquadratura può durare solo {elenco} secondi."
+    formati = f" Formati supportati: {', '.join(info['formati'])}." if info["formati"] else ""
+    return f"MODELLO VIDEO SCELTO: {info['nome']}. {testo_durate}{formati}"
 
 
 def configurazione() -> dict:
     return {
         "cervello": NOMI_FORNITORI.get(fornitore_attivo()),
         "fornitore": fornitore_attivo(),
-        "higgsfield": higgsfield_configurato(),
-        "modello_video": HF_MODELLO_VIDEO,
+        "motore_video": motore().id,
+        "motore_nome": motore().nome,
+        "video_collegato": video_collegato(),
+        "modello_video": MODELLO_VIDEO,
+        "modello_immagini": MODELLO_IMMAGINI,
         "ffmpeg": bool(shutil.which("ffmpeg")),
     }
-
-
-def trova_url(risultato, estensioni: str, chiavi: tuple[str, ...]) -> str | None:
-    """La forma della risposta cambia tra modelli: cerchiamo il primo URL del tipo giusto."""
-    if isinstance(risultato, dict):
-        for chiave in chiavi:
-            if chiave in risultato:
-                trovato = trova_url(risultato[chiave], estensioni, chiavi)
-                if trovato:
-                    return trovato
-        valori = risultato.values()
-    elif isinstance(risultato, list):
-        valori = risultato
-    else:
-        return risultato if isinstance(risultato, str) and re.search(rf"\.({estensioni})(\?|$)", risultato) else None
-    for v in valori:
-        trovato = trova_url(v, estensioni, chiavi)
-        if trovato:
-            return trovato
-    if isinstance(risultato, dict) and isinstance(risultato.get("url"), str):
-        return risultato["url"]
-    return None
-
-
-def genera_su_higgsfield(modello: str, argomenti: dict, file: Path, estensioni: str, chiavi: tuple[str, ...]) -> bool:
-    import higgsfield_client
-
-    risultato = higgsfield_client.subscribe(
-        modello, arguments=argomenti, on_queue_update=lambda stato: log(f"   … {type(stato).__name__}")
-    )
-    url = trova_url(risultato, estensioni, chiavi)
-    if not url:
-        risposta = file.with_name(f"risposta_{file.stem}.json")
-        risposta.write_text(json.dumps(risultato, indent=2, default=str))
-        log(f"   ⚠️  Non trovo l'URL nella risposta: salvata in {risposta.name}")
-        return False
-    urllib.request.urlretrieve(url, file)
-    return True
 
 
 def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
@@ -513,15 +509,14 @@ def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
 
 def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> None:
     """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona."""
-    if not higgsfield_configurato():
-        log("ℹ️  Per lo storyboard serve HF_KEY nel file .env.")
+    if not video_collegato() or not MODELLO_IMMAGINI:
+        log(f"ℹ️  Per lo storyboard collega {motore().nome} e scegli il modello per le immagini.")
         return
     formato = bibbia["brief"].get("formato", "16:9")
     for i in scelte(bibbia, numeri):
         log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
-        if genera_su_higgsfield(HF_MODELLO_IMMAGINI, {"prompt": i["prompt"], "aspect_ratio": formato},
-                                file, "jpe?g|png|webp", ("images", "image")):
+        if motore().genera_immagine(MODELLO_IMMAGINI, i["prompt"], formato, file, log):
             log(f"   ✅ {file.name}")
     log(f"📁 Storyboard in {cartella}")
 
@@ -541,7 +536,7 @@ def budget_ok(bibbia: dict) -> bool:
     if b["crediti"]:
         print(f"   Stima: ~{b['crediti']:.0f} crediti, fino a ~{b['crediti_max']:.0f} se il controllo qualità rigenera tutto.")
     else:
-        print("   (Imposta HIGGSFIELD_CREDITI_PER_SECONDO nel .env per avere una stima dei crediti.)")
+        print("   (Imposta TROUPE_CREDITI_PER_SECONDO nel .env per avere una stima dei crediti.)")
     return input("Procedo con la generazione? [s/n] > ").strip().lower() == "s"
 
 
@@ -585,13 +580,8 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
         tavola = cartella / f"storyboard_{i['numero']:02d}.jpg"
         for tentativo in range(1 + RITENTATIVI):
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
-            argomenti = {"prompt": prompt, "aspect_ratio": formato, "duration": i["durata_secondi"]}
-            if HF_PARAMETRO_IMMAGINE and tavola.exists():
-                import higgsfield_client
-
-                log("   🖼️  Parto dallo storyboard come primo fotogramma")
-                argomenti[HF_PARAMETRO_IMMAGINE] = higgsfield_client.upload_file(str(tavola))
-            if not genera_su_higgsfield(HF_MODELLO_VIDEO, argomenti, file, "mp4|mov|webm", ("video", "videos")):
+            partenza = tavola if PARTI_DA_STORYBOARD and tavola.exists() else None
+            if not motore().genera_video(MODELLO_VIDEO, prompt, formato, int(i["durata_secondi"]), file, partenza, log):
                 break
             log(f"   ✅ {file.name}")
             if not qc_attivo:
@@ -614,7 +604,7 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
 
 def stampa_prompt(bibbia: dict) -> None:
     formato = bibbia["brief"].get("formato", "16:9")
-    print("\n🧪 Modalità prova: nessuna chiamata a Higgsfield, nessun credito consumato.")
+    print(f"\n🧪 Modalità prova: nessuna chiamata a {motore().nome}, nessun credito consumato.")
     for i in bibbia["prompt"]["inquadrature"]:
         print(f"\n#{i['numero']} ({i['durata_secondi']}s, {formato})\n{i['prompt']}")
 
@@ -691,9 +681,9 @@ def main() -> None:
     parser.add_argument("--prova", action="store_true", help="non chiama Higgsfield, stampa solo i prompt")
     args = parser.parse_args()
 
-    prova = args.prova or not higgsfield_configurato() or not HF_MODELLO_VIDEO
+    prova = args.prova or not video_collegato() or not MODELLO_VIDEO
     if prova and not args.prova:
-        print("ℹ️  Higgsfield non configurato (HF_KEY / HIGGSFIELD_VIDEO_MODEL): uso la modalità prova.")
+        print(f"ℹ️  {motore().nome} non configurato (chiave o modello video mancante): uso la modalità prova.")
 
     if args.riprendi:
         cartella = args.riprendi

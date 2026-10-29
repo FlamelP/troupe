@@ -98,7 +98,11 @@ function quando(secondi) {
   return new Date(secondi * 1000).toLocaleDateString("it-IT", { day: "numeric", month: "short" });
 }
 
-const pronto = () => configurazione.higgsfield && configurazione.modello_video;
+// Il motore video (oggi Higgsfield, domani magari un altro): collegato, pronto per lo storyboard, pronto per girare.
+const motoreNome = () => configurazione.motore_nome;
+const collegato = () => configurazione.video_collegato;
+const tavolePronte = () => collegato() && configurazione.modello_immagini;
+const pronto = () => collegato() && configurazione.modello_video;
 
 // ---------------------------------------------------------------------------
 // Percorsi
@@ -141,12 +145,12 @@ async function caricaStato() {
   const spia = (ok, testo, breve) => `<span class="spia ${ok ? "ok" : "ko"}"><span class="lungo">${esc(testo)}</span><span class="breve">${esc(breve)}</span></span>`;
   $("#stato").innerHTML = [
     spia(c.cervello, c.cervello ? `Agenti: ${c.cervello}` : "Agenti da collegare", "Agenti"),
-    spia(pronto(), c.higgsfield ? (c.modello_video ? "Higgsfield" : "Higgsfield: manca il modello") : "Higgsfield da collegare", "Higgsfield"),
+    spia(pronto(), collegato() ? (c.modello_video ? motoreNome() : `${motoreNome()}: manca il modello`) : `${motoreNome()} da collegare`, motoreNome()),
     spia(c.ffmpeg, c.ffmpeg ? "ffmpeg" : "ffmpeg mancante", "ffmpeg"),
   ].join("");
   $("#stato").title = [
     c.cervello ? "Agenti pronti" : "Aggiungi una chiave Claude o OpenAI",
-    pronto() ? "Higgsfield pronto" : "Collega Higgsfield per storyboard e video",
+    pronto() ? `${motoreNome()} pronto` : `Collega ${motoreNome()} per storyboard e video`,
     c.ffmpeg ? "ffmpeg presente: controllo qualità e montaggio attivi" : "Installa ffmpeg (brew install ffmpeg) per controllo qualità e montaggio",
   ].join(" · ");
   $("#modifica-agente").innerHTML = c.agenti.slice(1)
@@ -223,9 +227,9 @@ function disegnaHome(filtro = "") {
           <li class="${c.cervello ? "fatto" : ""}"><span class="segno-fase">${c.cervello ? icona("fatto") : 1}</span><strong>Collega gli agenti</strong>
             <p>Una chiave Claude oppure OpenAI: serve per scrivere il film.</p>
             ${c.cervello ? "" : `<a class="btn btn-primario btn-piccolo" href="#/impostazioni">Apri le impostazioni</a>`}</li>
-          <li class="${pronto() ? "fatto" : ""}"><span class="segno-fase">${pronto() ? icona("fatto") : 2}</span><strong>Collega Higgsfield</strong>
-            <p>Chiave e modello video, per storyboard e riprese. Puoi farlo anche dopo aver scritto.</p>
-            ${pronto() ? "" : `<a class="btn btn-piccolo" href="#/impostazioni">Collega Higgsfield</a>`}</li>
+          <li class="${pronto() ? "fatto" : ""}"><span class="segno-fase">${pronto() ? icona("fatto") : 2}</span><strong>Collega il motore video</strong>
+            <p>${esc(motoreNome())}: chiave e modello video, per storyboard e riprese. Puoi farlo anche dopo aver scritto.</p>
+            ${pronto() ? "" : `<a class="btn btn-piccolo" href="#/impostazioni">Collega ${esc(motoreNome())}</a>`}</li>
           <li class="${progetti.length ? "fatto" : ""}"><span class="segno-fase">${progetti.length ? icona("fatto") : 3}</span><strong>Crea il primo film</strong>
             <p>Racconta l'idea, scegli formato e durata, carica i tuoi materiali.</p>
             ${progetti.length ? "" : `<a class="btn btn-piccolo" href="#/nuovo">Nuovo film</a>`}</li>
@@ -668,14 +672,16 @@ function bandaProssimo(s) {
       `<button class="btn btn-primario" data-azione="riprendi">Fai ripartire la troupe</button>`);
   }
   if (s.tavole < s.totale && s.clip < s.totale) {
-    if (!configurazione.higgsfield) return b(`<strong>Il copione è pronto.</strong> Rileggilo, poi collega Higgsfield per lo storyboard e le riprese.`, vaiImpostazioni);
+    if (!collegato()) return b(`<strong>Il copione è pronto.</strong> Rileggilo, poi collega ${esc(motoreNome())} per lo storyboard e le riprese.`, vaiImpostazioni);
+    if (!tavolePronte()) return b(`<strong>Il copione è pronto.</strong> Per lo storyboard scegli in Impostazioni il modello per le immagini.`,
+      `${vaiImpostazioni}<a class="btn btn-testo" href="${rottaFilm("riprese")}">Salta e vai alle riprese</a>`);
     const mancanti = s.totale - s.tavole;
     return b(`<strong>Prossimo passo: lo storyboard.</strong> ${mancanti} ${mancanti === 1 ? "tavola da fare" : "tavole da fare"}: costano molto meno dei video e mostrano subito il look.`,
       `<button class="btn btn-primario" data-azione="storyboard-mancanti">${icona("tavola")} Fai le tavole</button>
        <a class="btn btn-testo" href="${rottaFilm("riprese")}">Salta e vai alle riprese</a>`);
   }
   if (s.clip < s.totale) {
-    if (!pronto()) return b(`<strong>Lo storyboard è pronto.</strong> Per girare manca ${configurazione.higgsfield ? "il modello video" : "il collegamento a Higgsfield"}.`, vaiImpostazioni);
+    if (!pronto()) return b(`<strong>Lo storyboard è pronto.</strong> Per girare manca ${collegato() ? "il modello video" : `il collegamento a ${esc(motoreNome())}`}.`, vaiImpostazioni);
     const mancanti = s.totale - s.clip;
     return b(`<strong>Prossimo passo: le riprese.</strong> ${mancanti} clip da girare${stimaCrediti(numeriSenza("clip"))}. Prima di partire vedi la stima.`,
       `<button class="btn btn-primario" data-azione="gira">${icona("ripresa")} ${mancanti === s.totale ? "Gira il film" : "Gira le clip mancanti"}</button>`);
@@ -801,7 +807,7 @@ function inquadratura(i, modo) {
     : `<span class="numero">${i.numero}</span>`;
 
   const azioni = modo === "preproduzione"
-    ? `<button class="btn btn-piccolo" data-tavola="${i.numero}" ${configurazione.higgsfield ? "" : "disabled"}>${icona(tavola ? "rifai" : "tavola", "piccola")} ${tavola ? "Rifai la tavola" : "Fai la tavola"}</button>`
+    ? `<button class="btn btn-piccolo" data-tavola="${i.numero}" ${tavolePronte() ? "" : "disabled"}>${icona(tavola ? "rifai" : "tavola", "piccola")} ${tavola ? "Rifai la tavola" : "Fai la tavola"}</button>`
     : `<button class="btn btn-piccolo" data-gira="${i.numero}" ${pronto() ? "" : "disabled"}>${icona(clip ? "rifai" : "ripresa", "piccola")} ${clip ? "Rigira" : "Gira"} questa</button>`;
 
   return `
@@ -822,7 +828,7 @@ function inquadratura(i, modo) {
             ${foto ? `<dt>Ottica</dt><dd>${esc([foto.ottica, foto.composizione].filter(Boolean).join(", "))}</dd>` : ""}
             ${luce ? `<dt>Luce</dt><dd>${esc(luce.luce)}</dd>` : ""}
           </dl>
-          <label class="campo spazio-sopra">Prompt per Higgsfield
+          <label class="campo spazio-sopra">Prompt per ${esc(motoreNome())}
             <textarea id="prompt-${i.numero}">${esc(prompt?.prompt)}</textarea></label>
           <div class="riga-prompt"><button class="btn btn-piccolo" data-salva-prompt="${i.numero}">Salva il ritocco</button></div>
         </details>
@@ -836,7 +842,7 @@ function fasePreproduzione() {
   const s = statoFilm(film);
   return `
     ${testaFase("Pre-produzione", "Lo storyboard: un'immagine per inquadratura, per vedere il look prima di spendere crediti video. Rifai le tavole che non ti convincono.",
-      configurazione.higgsfield && s.tavole ? `<button class="btn" data-azione="storyboard-tutto">${icona("rifai")} Rifai tutte le tavole</button>` : "")}
+      tavolePronte() && s.tavole ? `<button class="btn" data-azione="storyboard-tutto">${icona("rifai")} Rifai tutte le tavole</button>` : "")}
     <div class="inquadrature ${verticali() ? "verticali" : ""}">${film.bibbia.regia.inquadrature.map((i) => inquadratura(i, "preproduzione")).join("")}</div>`;
 }
 
@@ -863,7 +869,7 @@ function faseMontaggio() {
     <div class="esportazioni">
       ${riga("pellicola", "Film", s.montato ? "Il film finale in .mp4" : "Disponibile dopo il montaggio", scarica("film", s.montato))}
       ${riga("ripresa", "Clip e storyboard", s.clip || s.tavole ? "Tutte le clip e le tavole in un .zip" : "Ancora niente da scaricare", scarica("media", s.clip || s.tavole))}
-      ${riga("documento", "Prompt per Higgsfield", "Un .txt da incollare anche in Higgsfield dentro ChatGPT", scarica("prompt"))}
+      ${riga("documento", `Prompt per ${esc(motoreNome())}`, "Un .txt con un prompt per inquadratura, da incollare anche a mano nel motore video", scarica("prompt"))}
       ${riga("note", "Sottotitoli", "Le battute con i tempi delle inquadrature, in .srt", scarica("srt"))}
       ${riga("scrittura", "Script completo", "Copione, cast, look e prompt in un .md", scarica("script"))}
       ${riga("stampa", "Copione da stampare", "Si apre la stampa: scegli «Salva come PDF» per averlo in PDF", `<button class="btn btn-piccolo" data-azione="stampa">${icona("stampa", "piccola")} Stampa</button>`)}
@@ -1053,10 +1059,14 @@ async function togliMateriale(nome) {
 // Impostazioni
 // ---------------------------------------------------------------------------
 
+let motori = [];
+
 async function mostraImpostazioni() {
   mostraVista("vista-impostazioni");
   try {
-    disegnaImpostazioni(await api("/api/impostazioni"));
+    let campi;
+    [campi, motori] = await Promise.all([api("/api/impostazioni"), api("/api/motori")]);
+    disegnaImpostazioni(campi);
   } catch (e) { avvisa(e.message); }
 }
 
@@ -1111,11 +1121,69 @@ function gruppoAgenti(campi) {
       </div>`).join("")}`;
 }
 
+/** Pulsanti a scelta unica: per le impostazioni che hanno poche risposte possibili. */
+function sceltaUnica(c, opzioni, aiuto = c.aiuto) {
+  return `
+    <div class="impostazione">
+      <span class="campo">${esc(c.etichetta)}</span>
+      <div class="segmenti" role="radiogroup" aria-label="${esc(c.etichetta)}">
+        ${opzioni.map(([valore, testo, nota]) => `<label><input type="radio" name="${c.chiave}" value="${esc(valore)}" ${String(c.valore) === String(valore) ? "checked" : ""}>
+          <span>${esc(testo)}${nota ? `<small class="aiuto">${esc(nota)}</small>` : ""}</span></label>`).join("")}
+      </div>
+      <span class="aiuto" id="aiuto-${c.chiave}">${esc(aiuto)}</span>
+    </div>`;
+}
+
+/** Menu che parte dal valore salvato; l'elenco vero arriva dal catalogo del motore. */
+function menuCatalogo(c) {
+  return `
+    <div class="impostazione">
+      <label class="campo" for="campo-${c.chiave}">${esc(c.etichetta)}</label>
+      <select id="campo-${c.chiave}" name="${c.chiave}" data-attuale="${esc(c.valore)}">
+        <option value="${esc(c.valore)}">${esc(c.valore || "Da scegliere")}</option></select>
+      <span class="aiuto" id="aiuto-${c.chiave}">${esc(c.aiuto)}</span>
+    </div>`;
+}
+
+function gruppoVideo(campi) {
+  const per = Object.fromEntries(campi.map((c) => [c.chiave, c]));
+  const scelto = per.TROUPE_MOTORE_VIDEO.valore || configurazione.motore_video;
+  per.TROUPE_MOTORE_VIDEO.valore = scelto;
+  per.TROUPE_PARTI_DA_STORYBOARD.valore ||= "si";
+  return `
+    ${sceltaUnica(per.TROUPE_MOTORE_VIDEO, motori.map((m) => [m.id, m.nome, m.configurato ? "collegato" : "da collegare"]))}
+    ${motori.map((m) => `
+      <div class="fornitore" data-motore="${m.id}" ${m.id === scelto ? "" : "hidden"}>
+        ${campi.filter((c) => c.motore === m.id).map(campoImpostazione).join("")}
+      </div>`).join("")}
+    <div class="riga-catalogo">
+      <span class="aiuto" id="stato-catalogo">Leggo il catalogo dei modelli…</span>
+      <button type="button" class="btn btn-piccolo" data-aggiorna-catalogo>${icona("rifai", "piccola")} Aggiorna il catalogo</button>
+    </div>
+    ${menuCatalogo(per.TROUPE_MODELLO_VIDEO)}
+    ${menuCatalogo(per.TROUPE_MODELLO_IMMAGINI)}
+    ${sceltaUnica(per.TROUPE_PARTI_DA_STORYBOARD, [["si", "Sì"], ["no", "No"]])}`;
+}
+
+function gruppoBudget(campi) {
+  const per = Object.fromEntries(campi.map((c) => [c.chiave, c]));
+  per.TROUPE_RITENTATIVI.valore ||= "1";
+  const crediti = per.TROUPE_CREDITI_PER_SECONDO;
+  return `
+    <div class="impostazione">
+      <label class="campo" for="campo-${crediti.chiave}">${esc(crediti.etichetta)}</label>
+      <input id="campo-${crediti.chiave}" name="${crediti.chiave}" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(crediti.valore)}" placeholder="Es. 2">
+      <span class="aiuto">${esc(crediti.aiuto)}</span>
+    </div>
+    ${sceltaUnica(per.TROUPE_RITENTATIVI, [["0", "Mai"], ["1", "1 volta"], ["2", "2 volte"], ["3", "3 volte"]])}`;
+}
+
 function disegnaImpostazioni(campi) {
   const gruppi = [...new Set(campi.map((c) => c.gruppo))];
   const titoli = { Agenti: ["Agenti", "Il cervello della troupe."],
-    Higgsfield: ["Higgsfield", "Per lo storyboard e le riprese."],
+    Video: ["Video", "Il motore che disegna lo storyboard e gira le clip."],
     Budget: ["Budget e qualità", "Per la stima dei crediti e i controlli sulle clip."] };
+  const disegna = { Agenti: gruppoAgenti, Video: gruppoVideo, Budget: gruppoBudget };
   $("#vista-impostazioni").innerHTML = `
     <div class="impostazioni">
       <h1 class="titolone">Impostazioni</h1>
@@ -1124,14 +1192,88 @@ function disegnaImpostazioni(campi) {
         ${gruppi.map((g) => `
           <section class="gruppo">
             <div><h2 class="titoletto">${esc(titoli[g]?.[0] || g)}</h2><p class="aiuto">${esc(titoli[g]?.[1] || "")}</p></div>
-            ${g === "Agenti" ? gruppoAgenti(campi.filter((c) => c.gruppo === g)) : campi.filter((c) => c.gruppo === g).map(campoImpostazione).join("")}
+            ${disegna[g] ? disegna[g](campi.filter((c) => c.gruppo === g)) : campi.filter((c) => c.gruppo === g).map(campoImpostazione).join("")}
           </section>`).join("")}
         <button class="btn btn-primario" type="submit">Salva le impostazioni</button>
       </form>
     </div>`;
   const scelto = $('input[name="TROUPE_PROVIDER"]:checked')?.value;
   if (scelto) caricaModelli(scelto);
+  caricaCatalogo();
 }
+
+// --- Catalogo del motore video -------------------------------------------------
+
+let catalogo = null;
+
+const durateTesto = (d) => !d.length ? "" : d.length > 2 && d.at(-1) - d[0] === d.length - 1 ? `${d[0]}–${d.at(-1)} s` : `${d.join(" o ")} s`;
+
+/** Opzioni raggruppate per famiglia (Kling 3.0, Seedance 2.5...), con il valore salvato sempre presente. */
+function opzioniCatalogo(modelli, attuale, mostraDurate) {
+  const famiglie = {};
+  for (const m of modelli) {
+    const [famiglia, ...resto] = m.nome.split(" · ");
+    (famiglie[famiglia] ||= []).push({ ...m, variante: resto.join(" · ") || famiglia });
+  }
+  const dettagli = (m) => [mostraDurate && durateTesto(m.durate), m.formati.filter((f) => /^\d/.test(f)).slice(0, 4).join(" ")].filter(Boolean).join(" · ");
+  return `<option value="" ${attuale ? "" : "selected"}><span>Da scegliere</span></option>`
+    + (attuale && !modelli.some((m) => m.id === attuale) ? `<option value="${esc(attuale)}"><span>${esc(attuale)}</span><small>non più in catalogo</small></option>` : "")
+    + Object.entries(famiglie).map(([famiglia, voci]) => `<optgroup label="${esc(famiglia)}">${voci.map((m) =>
+      `<option value="${esc(m.id)}"><span>${esc(famiglia)} · ${esc(m.variante)}</span><small>${esc(dettagli(m))}</small></option>`).join("")}</optgroup>`).join("");
+}
+
+async function caricaCatalogo(aggiorna = false) {
+  const motore = $('input[name="TROUPE_MOTORE_VIDEO"]:checked')?.value;
+  const stato = $("#stato-catalogo");
+  if (!motore || !stato) return;
+  const menu = ["TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI"].map((k) => $(`#campo-${k}`));
+  menu.forEach((m) => (m.disabled = true));
+  stato.textContent = aggiorna ? "Rileggo il catalogo dal motore…" : "Leggo il catalogo dei modelli…";
+  try {
+    catalogo = await api(`/api/motori/${motore}/modelli${aggiorna ? "?aggiorna=1" : ""}`);
+    const [video, immagini] = menu;
+    // "<button><selectedcontent>" mostra nel campo chiuso nome e dettagli del modello scelto.
+    const testa = `<button type="button"><selectedcontent></selectedcontent></button>`;
+    video.innerHTML = testa + opzioniCatalogo(catalogo.video, video.dataset.attuale, true);
+    immagini.innerHTML = testa + opzioniCatalogo(catalogo.immagini, immagini.dataset.attuale, false);
+    video.value = video.dataset.attuale;
+    immagini.value = immagini.dataset.attuale;
+    const quando = new Date(catalogo.aggiornato * 1000).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    stato.textContent = `${catalogo.video.length} modelli video e ${catalogo.immagini.length} per le immagini · catalogo del ${quando}`;
+  } catch (e) {
+    stato.textContent = e.message;
+  } finally {
+    menu.forEach((m) => (m.disabled = false));
+    descriviModelloVideo();
+  }
+}
+
+/** Sotto il menu: cosa sa fare il modello scelto, e se può partire dallo storyboard. */
+function descriviModelloVideo() {
+  const id = $("#campo-TROUPE_MODELLO_VIDEO")?.value;
+  const m = catalogo?.video.find((x) => x.id === id);
+  const aiuto = $("#aiuto-TROUPE_MODELLO_VIDEO");
+  const parti = document.querySelectorAll('input[name="TROUPE_PARTI_DA_STORYBOARD"]');
+  if (!aiuto) return;
+  if (!m) {
+    aiuto.textContent = "L'elenco arriva dal motore, con durate e formati che ogni modello accetta.";
+    return;
+  }
+  const formati = m.formati.filter((f) => /^\d/.test(f));
+  aiuto.textContent = [durateTesto(m.durate) && `Durate: ${durateTesto(m.durate)}`, formati.length && `formati: ${formati.join(", ")}`,
+    m.da_immagine ? "può partire dallo storyboard" : "non può partire dallo storyboard"].filter(Boolean).join(" · ");
+  parti.forEach((r) => (r.disabled = !m.da_immagine));
+  $("#aiuto-TROUPE_PARTI_DA_STORYBOARD").textContent = m.da_immagine
+    ? "Ogni clip parte dalla sua tavola, se c'è: i personaggi restano più uguali."
+    : "Questo modello parte solo dal testo: lo storyboard serve a te per approvare il look.";
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "TROUPE_MODELLO_VIDEO") return descriviModelloVideo();
+  if (e.target.name !== "TROUPE_MOTORE_VIDEO") return;
+  document.querySelectorAll("[data-motore]").forEach((blocco) => (blocco.hidden = blocco.dataset.motore !== e.target.value));
+  caricaCatalogo();
+});
 
 async function caricaModelli(fornitore) {
   const [, , , variabile] = FORNITORI.find(([id]) => id === fornitore);
@@ -1144,9 +1286,11 @@ async function caricaModelli(fornitore) {
   try {
     const { modelli, predefinito } = await api(`/api/modelli/${fornitore}`);
     const ids = modelli.map((m) => m.id);
-    campo.innerHTML = `<option value="">Predefinito (${esc(predefinito)})</option>`
-      + (attuale && !ids.includes(attuale) ? `<option value="${esc(attuale)}">${esc(attuale)} (non più in elenco)</option>` : "")
-      + modelli.map((m) => `<option value="${esc(m.id)}">${esc(m.nome)}${m.nome !== m.id ? ` · ${esc(m.id)}` : ""}</option>`).join("");
+    // <button><selectedcontent> mostra nel campo chiuso la stessa riga dell'elenco (nome e codice).
+    campo.innerHTML = `<button type="button"><selectedcontent></selectedcontent></button>`
+      + `<option value=""><span>Predefinito</span><small>${esc(predefinito)}</small></option>`
+      + (attuale && !ids.includes(attuale) ? `<option value="${esc(attuale)}"><span>${esc(attuale)}</span><small>non più in elenco</small></option>` : "")
+      + modelli.map((m) => `<option value="${esc(m.id)}"><span>${esc(m.nome)}</span>${m.nome !== m.id ? `<small>${esc(m.id)}</small>` : ""}</option>`).join("");
     campo.value = attuale;
     aiuto.textContent = `${modelli.length} modelli disponibili con la tua chiave.`;
   } catch (e) {
@@ -1178,7 +1322,7 @@ document.addEventListener("submit", async (e) => {
 // ---------------------------------------------------------------------------
 
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-azione], [data-passo], [data-scheda], [data-togli], [data-tavola], [data-gira], [data-salva-prompt], [data-elimina-materiale], [data-cancella], [data-ricarica-modelli]");
+  const el = e.target.closest("[data-azione], [data-passo], [data-scheda], [data-togli], [data-tavola], [data-gira], [data-salva-prompt], [data-elimina-materiale], [data-cancella], [data-ricarica-modelli], [data-aggiorna-catalogo]");
   if (!el || el.disabled) return;
   const d = el.dataset;
 
@@ -1194,6 +1338,7 @@ document.addEventListener("click", async (e) => {
   if (d.salvaPrompt) return salvaPrompt(Number(d.salvaPrompt), el);
   if (d.eliminaMateriale) return togliMateriale(d.eliminaMateriale);
   if (d.ricaricaModelli) return caricaModelli(d.ricaricaModelli);
+  if (el.hasAttribute("data-aggiorna-catalogo")) return caricaCatalogo(true);
   if (d.cancella) {
     const ok = await chiedi({ titolo: "Rimuovere la chiave?", testo: "Troupe non potrà più usarla finché non ne inserisci una nuova.", conferma: "Rimuovi", pericolo: true });
     if (!ok) return;

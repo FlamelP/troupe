@@ -115,6 +115,48 @@ input:hover, select:hover, textarea:hover { border-color: var(--linea-forte); }
 input:focus, select:focus, textarea:focus { border-color: var(--giallo); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
 textarea { resize: vertical; }
+
+/* Menu a tendina: campo chiuso uguale ovunque, freccia disegnata */
+select {
+  appearance: none; cursor: pointer; padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a39a85' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 18px;
+}
+select:disabled { cursor: progress; opacity: .6; }
+
+/* Dove il browser lo permette, anche la lista che si apre segue lo stile di Troupe */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: flex; align-items: center; gap: 10px; background-image: none; padding-right: 13px; }
+  select::picker-icon {
+    content: ""; width: 18px; height: 18px; margin-left: auto; flex: none; background: var(--tenue);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate var(--rapido);
+  }
+  select:open { border-color: var(--giallo); }
+  select > button { all: unset; display: flex; flex: 1; min-width: 0; }
+  selectedcontent { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  select:open::picker-icon { rotate: 180deg; background: var(--giallo); }
+  ::picker(select) {
+    margin-block: 6px; padding: 6px; max-height: min(360px, 60vh); overflow-y: auto;
+    background: var(--pannello-2); border: 1px solid var(--linea-forte); border-radius: 12px;
+    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .75);
+    opacity: 0; translate: 0 -4px;
+    transition: opacity var(--rapido), translate var(--rapido), display var(--rapido) allow-discrete, overlay var(--rapido) allow-discrete;
+  }
+  select:open::picker(select) { opacity: 1; translate: 0 0; }
+  @starting-style { select:open::picker(select) { opacity: 0; translate: 0 -4px; } }
+  option {
+    display: flex; align-items: baseline; gap: 10px; padding: 10px 12px; border-radius: 8px;
+    color: var(--testo); font: 400 14px var(--corpo); cursor: pointer;
+  }
+  option:hover, option:focus-visible { background: var(--pannello-3); outline: none; }
+  option:checked { color: var(--giallo-testo); font-weight: 600; }
+  option::checkmark { content: ""; order: 1; margin-left: auto; width: 16px; height: 16px; align-self: center; flex: none; background: var(--giallo);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; }
+  option small, selectedcontent small { color: var(--tenue); font-weight: 400; font-size: 12px; font-family: var(--copione); }
+  option:disabled { color: var(--tenue); cursor: default; }
+}
 .campo { display: grid; gap: 6px; font-size: 13px; font-weight: 500; color: var(--tenue); }
 .aiuto { font-size: 12px; color: var(--tenue); font-weight: 400; }
 
@@ -411,6 +453,14 @@ textarea { resize: vertical; }
 .riga-segreta { display: flex; gap: 10px; align-items: center; }
 .segmenti span small { margin-left: 4px; }
 .fornitore { display: grid; gap: 20px; }
+.riga-catalogo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: var(--raggio); background: var(--pannello-2); }
+.segmenti input:disabled + span { opacity: .45; cursor: not-allowed; }
+@supports (appearance: base-select) {
+  /* il titolo del gruppo (la famiglia di modelli) è un'etichetta piccola; le voci tornano normali */
+  optgroup { font: 600 12px var(--corpo); color: var(--tenue); padding: 10px 12px 2px; }
+  optgroup + optgroup { margin-top: 4px; border-top: 1px solid var(--linea); }
+  optgroup option { margin: 0 -12px; }
+}
 .gia { font-size: 12px; color: var(--verde); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 code { font-family: var(--copione); color: var(--testo); }
 

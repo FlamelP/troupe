@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import studio
+from motori import MOTORI
 
 QUI = Path(__file__).parent
 OUTPUT = QUI / "output"
@@ -33,7 +34,7 @@ PORTA = 8765
 app = FastAPI(title="Troupe")
 
 # ---------------------------------------------------------------------------
-# Lavori in background: gli agenti e Higgsfield impiegano minuti, la pagina chiede a che punto sono.
+# Lavori in background: gli agenti e il motore video impiegano minuti, la pagina chiede a che punto sono.
 # ---------------------------------------------------------------------------
 
 lavori: dict[str, dict] = {}
@@ -96,22 +97,35 @@ def cartella_libera(titolo: str) -> Path:
 # Impostazioni (chiavi e modelli), salvate nel file .env
 # ---------------------------------------------------------------------------
 
-# (gruppo, variabile, etichetta, segreta, aiuto)
+# (gruppo, variabile, etichetta, segreta, aiuto). Quasi tutto si sceglie da elenchi: il testo libero
+# resta solo per le chiavi e per i crediti, che nessuna API ci dice.
 IMPOSTAZIONI = [
     ("Agenti", "TROUPE_PROVIDER", "Quale AI usa la troupe", False, "Scegli Claude oppure OpenAI: serve la chiave di quella scelta."),
     ("Agenti", "ANTHROPIC_API_KEY", "Chiave Anthropic (Claude)", True, "Da console.anthropic.com → API Keys."),
     ("Agenti", "OPENAI_API_KEY", "Chiave OpenAI", True, "Da platform.openai.com → API keys."),
     ("Agenti", "TROUPE_CLAUDE_MODEL", "Modello Claude", False, "L'elenco arriva da Anthropic: sono i modelli che la tua chiave può usare."),
     ("Agenti", "TROUPE_OPENAI_MODEL", "Modello OpenAI", False, "L'elenco arriva da OpenAI: sono i modelli di testo che la tua chiave può usare."),
-    ("Higgsfield", "HF_KEY", "Chiave Higgsfield", True, "Nel formato chiave:segreto, dalla sezione API del tuo account Higgsfield."),
-    ("Higgsfield", "HIGGSFIELD_VIDEO_MODEL", "Modello video", False, "Il percorso del modello copiato dalla documentazione Higgsfield."),
-    ("Higgsfield", "HIGGSFIELD_IMAGE_MODEL", "Modello per lo storyboard", False, "Lascia vuoto per il predefinito (bytedance/seedream/v4/text-to-image)."),
-    ("Higgsfield", "HIGGSFIELD_VIDEO_IMAGE_PARAM", "Parametro immagine di partenza", False,
-     "Se il modello video accetta un'immagine iniziale (es. image_url), lo storyboard diventa il primo fotogramma della clip."),
-    ("Budget", "HIGGSFIELD_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Serve solo per la stima prima di girare."),
-    ("Budget", "TROUPE_RITENTATIVI", "Rigenerazioni del controllo qualità", False, "Quante volte rifare una clip bocciata (0 = mai, predefinito 1)."),
+    ("Video", "TROUPE_MOTORE_VIDEO", "Motore video", False, "Il servizio che genera lo storyboard e le clip."),
+    *[("Video", variabile, etichetta, True, aiuto) for m in MOTORI.values() for variabile, etichetta, aiuto in m.chiavi],
+    ("Video", "TROUPE_MODELLO_VIDEO", "Modello video", False, "L'elenco arriva dal motore, con durate e formati che ogni modello accetta."),
+    ("Video", "TROUPE_MODELLO_IMMAGINI", "Modello per lo storyboard", False, "Le tavole dello storyboard: costano molto meno dei video."),
+    ("Video", "TROUPE_PARTI_DA_STORYBOARD", "Parti dallo storyboard", False,
+     "Se il modello lo permette, ogni clip parte dalla sua tavola: i personaggi restano più uguali."),
+    ("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare."),
+    ("Budget", "TROUPE_RITENTATIVI", "Rigenerazioni del controllo qualità", False, "Quante volte rifare una clip bocciata."),
 ]
-NUMERICHE = {"HIGGSFIELD_CREDITI_PER_SECONDO": float, "TROUPE_RITENTATIVI": int}
+NUMERICHE = {"TROUPE_CREDITI_PER_SECONDO": float}
+# Le impostazioni a scelta chiusa: si accettano solo questi valori.
+SCELTE = {
+    "TROUPE_PROVIDER": ("", *studio.CHIAVI_FORNITORI),
+    "TROUPE_MOTORE_VIDEO": tuple(MOTORI),
+    "TROUPE_PARTI_DA_STORYBOARD": ("si", "no"),
+    "TROUPE_RITENTATIVI": ("0", "1", "2", "3"),
+}
+# Nomi delle prime versioni, letti se il nome nuovo non c'è.
+VECCHI_NOMI = {"TROUPE_MODELLO_VIDEO": "HIGGSFIELD_VIDEO_MODEL", "TROUPE_MODELLO_IMMAGINI": "HIGGSFIELD_IMAGE_MODEL",
+               "TROUPE_CREDITI_PER_SECONDO": "HIGGSFIELD_CREDITI_PER_SECONDO"}
+MOTORE_DELLA_CHIAVE = {variabile: m.id for m in MOTORI.values() for variabile, *_ in m.chiavi}
 
 
 def scrivi_env(valori: dict[str, str]) -> None:
@@ -138,8 +152,9 @@ class NuoveImpostazioni(BaseModel):
 def leggi_impostazioni():
     campi = []
     for gruppo, chiave, etichetta, segreta, aiuto in IMPOSTAZIONI:
-        valore = os.getenv(chiave, "")
-        campo = {"gruppo": gruppo, "chiave": chiave, "etichetta": etichetta, "segreta": segreta, "aiuto": aiuto}
+        valore = os.getenv(chiave) or os.getenv(VECCHI_NOMI.get(chiave, ""), "")
+        campo = {"gruppo": gruppo, "chiave": chiave, "etichetta": etichetta, "segreta": segreta, "aiuto": aiuto,
+                 "motore": MOTORE_DELLA_CHIAVE.get(chiave)}
         if segreta:
             campo.update(impostata=bool(valore), anteprima=f"…{valore[-4:]}" if len(valore) > 8 else "")
         else:
@@ -148,23 +163,36 @@ def leggi_impostazioni():
     return campi
 
 
+def modello_valido(id_modello: str, motore_id: str, tipo: str) -> bool:
+    try:
+        return any(m["id"] == id_modello for m in MOTORI[motore_id].catalogo()[tipo])
+    except Exception:
+        return True  # catalogo irraggiungibile: non blocchiamo il salvataggio
+
+
 @app.put("/api/impostazioni")
 def salva_impostazioni(corpo: NuoveImpostazioni):
     ammesse = {c[1]: c for c in IMPOSTAZIONI}
+    motore_id = corpo.valori.get("TROUPE_MOTORE_VIDEO") or studio.MOTORE_VIDEO
     da_scrivere = {}
     for chiave, valore in corpo.valori.items():
         if chiave not in ammesse:
             continue
         valore = valore.strip().replace("\n", "")
+        etichetta = ammesse[chiave][2]
         if ammesse[chiave][3] and not valore:
             continue  # chiave segreta lasciata vuota: resta quella di prima
-        if chiave == "TROUPE_PROVIDER" and valore not in ("", *studio.CHIAVI_FORNITORI):
-            raise HTTPException(400, "Scegli Claude oppure OpenAI.")
+        if chiave in SCELTE and valore not in SCELTE[chiave]:
+            raise HTTPException(400, f"«{etichetta}»: scegli una delle voci dell'elenco.")
+        if chiave in ("TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI") and valore and motore_id in MOTORI \
+                and not modello_valido(valore, motore_id, "video" if chiave == "TROUPE_MODELLO_VIDEO" else "immagini"):
+            raise HTTPException(400, f"«{etichetta}»: il modello non è nel catalogo di {MOTORI[motore_id].nome}.")
         if valore and chiave in NUMERICHE:
             try:
-                NUMERICHE[chiave](valore)
+                if NUMERICHE[chiave](valore) < 0:
+                    raise ValueError
             except ValueError:
-                raise HTTPException(400, f"«{ammesse[chiave][2]}» deve essere un numero.")
+                raise HTTPException(400, f"«{etichetta}» deve essere un numero positivo.")
         da_scrivere[chiave] = valore
     for chiave in corpo.cancella:
         if chiave in ammesse:
@@ -190,6 +218,22 @@ def modelli(fornitore: str):
                 "predefinito": {"anthropic": "claude-opus-5-5", "openai": "gpt-5"}[fornitore]}
     except Exception as e:
         raise HTTPException(502, f"{studio.NOMI_FORNITORI[fornitore]} non ha risposto: {e}. Controlla la chiave.")
+
+
+@app.get("/api/motori")
+def motori():
+    return [{"id": m.id, "nome": m.nome, "configurato": m.configurato()} for m in MOTORI.values()]
+
+
+@app.get("/api/motori/{motore_id}/modelli")
+def modelli_motore(motore_id: str, aggiorna: bool = False):
+    """Il catalogo non richiede la chiave: si può scegliere il modello prima ancora di collegarsi."""
+    if motore_id not in MOTORI:
+        raise HTTPException(404, "Motore sconosciuto.")
+    try:
+        return MOTORI[motore_id].catalogo(forza=aggiorna)
+    except Exception as e:
+        raise HTTPException(502, f"Non riesco a leggere il catalogo di {MOTORI[motore_id].nome}: {e}")
 
 
 # ---------------------------------------------------------------------------
@@ -448,26 +492,29 @@ def togli_materiale(progetto: str, nome: str):
     return dettaglio_progetto(progetto)
 
 
-# --- Higgsfield --------------------------------------------------------------
+# --- Motore video ------------------------------------------------------------
 
 
-def richiedi_higgsfield(serve_modello_video: bool):
-    if not studio.higgsfield_configurato():
-        raise HTTPException(400, "Higgsfield non è collegato: aggiungi la chiave in Impostazioni.")
-    if serve_modello_video and not studio.HF_MODELLO_VIDEO:
+def richiedi_motore(serve_modello_video: bool):
+    nome = studio.motore().nome
+    if not studio.video_collegato():
+        raise HTTPException(400, f"{nome} non è collegato: aggiungi la chiave in Impostazioni.")
+    if not serve_modello_video and not studio.MODELLO_IMMAGINI:
+        raise HTTPException(400, "Manca il modello per lo storyboard: sceglilo in Impostazioni.")
+    if serve_modello_video and not studio.MODELLO_VIDEO:
         raise HTTPException(400, "Manca il modello video: sceglilo in Impostazioni.")
 
 
 @app.post("/api/progetti/{progetto}/storyboard")
 def storyboard(progetto: str, corpo: Scelta = Scelta()):
-    richiedi_higgsfield(False)
+    richiedi_motore(False)
     bibbia, c = carica(progetto), cartella(progetto)
     return avvia_lavoro("storyboard", progetto, lambda _: studio.genera_storyboard(bibbia, c, corpo.numeri))
 
 
 @app.post("/api/progetti/{progetto}/genera")
 def genera(progetto: str, corpo: Scelta = Scelta()):
-    richiedi_higgsfield(True)
+    richiedi_motore(True)
     bibbia, c = carica(progetto), cartella(progetto)
     return avvia_lavoro("video", progetto, lambda _: studio.genera_video(bibbia, c, corpo.numeri))
 
@@ -500,7 +547,7 @@ def sottotitoli(bibbia: dict) -> str:
 
 def elenco_prompt(bibbia: dict) -> str:
     formato = bibbia["brief"].get("formato", "16:9")
-    righe = [f"{bibbia['brief'].get('titolo', '')} — prompt per Higgsfield ({formato})", ""]
+    righe = [f"{bibbia['brief'].get('titolo', '')} — prompt per {studio.motore().nome} ({formato})", ""]
     for i in bibbia["prompt"]["inquadrature"]:
         righe += [f"#{i['numero']} · {i['durata_secondi']}s", i["prompt"], ""]
     return "\n".join(righe)

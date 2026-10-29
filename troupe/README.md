@@ -48,7 +48,11 @@ Al primo avvio la home mostra i **Primi passi**: collega gli agenti, collega Hig
 Dalla barra in alto. Lì:
 - scegli **quale AI usa la troupe**, Claude oppure OpenAI, e incolli la sua chiave;
 - scegli il **modello** da un elenco che arriva da solo dal fornitore: sono i modelli che la tua chiave può usare davvero. Se ne escono di nuovi, premi **Aggiorna**;
-- incolli la chiave Higgsfield e il modello video.
+- scegli il **motore video** (oggi Higgsfield) e incolli la sua chiave;
+- scegli **modello video** e **modello per lo storyboard** da menu raggruppati per famiglia (Kling, Seedance, Wan…). Il catalogo Troupe lo legge da solo dalla documentazione ufficiale del motore, con le durate e i formati che ogni modello accetta, e lo rilegge ogni giorno o quando premi **Aggiorna il catalogo**;
+- decidi se ogni clip deve **partire dalla sua tavola dello storyboard**, quando il modello lo permette.
+
+Regista e prompt engineer sanno quali durate e formati accetta il modello scelto. Se un formato non c'è, Troupe usa il più vicino e te lo scrive nel registro.
 
 Ci sono anche i crediti per secondo, per la stima del budget, e quante volte il controllo qualità può rigirare una clip.
 Le chiavi finiscono nel file `troupe/.env`, leggibile solo da te, e valgono subito, senza riavviare. In alto a destra vedi sempre se agenti, Higgsfield e ffmpeg sono pronti.
@@ -107,12 +111,14 @@ Quando vedi lo script puoi:
 
 Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg`, `controllo_qualita.json` e `film.mp4`.
 
-## Higgsfield
+## Motori video
 
-1. Crea una chiave API dal tuo account Higgsfield e incollala in Impostazioni (o in `HF_KEY` nel `.env`, formato `chiave:segreto`).
-2. Scegli il modello video dalla loro documentazione e copia il percorso nel campo "Modello video".
-3. Facoltativo: se il modello accetta un'immagine di partenza, scrivi il nome del parametro (es. `image_url`) in "Parametro immagine di partenza". Così ogni clip parte dal suo storyboard, ed è il modo migliore per tenere i personaggi uguali.
+La generazione di storyboard e clip passa da `motori.py`. Oggi c'è **Higgsfield**:
 
-Finché uno dei due manca, il programma resta in modalità prova e non consuma crediti.
-Al primo test reale prova un video corto (10 secondi = 2 clip), con `TROUPE_RITENTATIVI=0`.
-Se un modello vuole parametri diversi da `prompt` / `aspect_ratio` / `duration`, si cambiano in `genera_video()` dentro `studio.py`.
+1. Crea una chiave API su console.higgsfield.ai e incollala in Impostazioni.
+2. Scegli il modello video e quello per lo storyboard dai menu.
+
+Finché manca la chiave o il modello video, la versione da terminale resta in modalità prova e non consuma crediti.
+Al primo test reale prova un video corto (10 secondi = 2 clip), con le rigenerazioni a "Mai".
+
+**Aggiungere un altro motore** (Runway, Luma, fal.ai…): in `motori.py` si scrive una classe come `Higgsfield`, con chiavi, catalogo, `genera_video` e `genera_immagine`, e la si aggiunge a `MOTORI`. Il resto di Troupe, interfaccia compresa, la usa da solo.
