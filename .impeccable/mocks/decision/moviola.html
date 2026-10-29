@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Courier+Prime&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;background:#0f0e0c;color:#efe8d8;font:14px/1.5 Archivo,sans-serif;display:grid;grid-template-rows:64px 1fr 168px}
+header{display:flex;align-items:center;gap:28px;padding:0 28px;border-bottom:1px solid #332e22}
+.logo{font:28px Bebas Neue;letter-spacing:.05em}
+.titolo{font:24px Bebas Neue;letter-spacing:.04em;color:#a39a85}
+.titolo b{color:#efe8d8;font-weight:400}
+nav{display:flex;gap:4px;margin-left:24px}
+nav a{padding:20px 14px;font:20px Bebas Neue;letter-spacing:.04em;color:#a39a85;border-bottom:3px solid transparent}
+nav a.on{color:#efe8d8;border-color:#f5c518}
+nav a i{font-style:normal;color:#6fcf7b;font-size:14px;margin-right:4px}
+.cta{margin-left:auto;background:#f5c518;color:#1d1a14;font-weight:600;padding:12px 22px;border-radius:99px}
+main{display:grid;grid-template-columns:1fr 420px;min-height:0}
+.palco{padding:28px;display:grid;grid-template-rows:auto 1fr;gap:16px}
+.palco h2{font:34px Bebas Neue;letter-spacing:.03em}
+.palco h2 small{font:500 13px Archivo;color:#a39a85;margin-left:10px}
+.quadro{border-radius:12px;background:linear-gradient(135deg,#6b3d1c,#c98a3c 55%,#2a3b2a);position:relative}
+.quadro span{position:absolute;left:14px;top:14px;background:rgba(0,0,0,.7);font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px}
+aside{border-left:1px solid #332e22;padding:28px;display:grid;gap:18px;align-content:start}
+.lbl{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#a39a85;margin-bottom:4px}
+.copione{background:#f6f1e4;color:#1d1a14;font:13px/1.6 Courier Prime,monospace;padding:16px 18px;border-radius:4px}
+.copione b{display:block;text-transform:uppercase}
+.prompt{font:12px/1.55 Courier Prime,monospace;background:#18160f;border:1px solid #332e22;border-radius:10px;padding:12px;color:#d9d1bf}
+.azioni{display:flex;gap:8px}
+.btn{border:1px solid #332e22;background:#211e16;border-radius:99px;padding:8px 14px;font-weight:600;font-size:13px}
+footer{border-top:1px solid #332e22;background:#0a0908;padding:14px 28px;display:grid;grid-template-rows:auto 1fr;gap:10px}
+footer .riga{display:flex;justify-content:space-between;color:#a39a85;font-size:12px}
+.pellicola{display:flex;gap:10px;align-items:stretch}
+.fot{width:150px;border-radius:6px;background:#211e16;position:relative;border:2px solid transparent;padding:8px;display:flex;flex-direction:column;justify-content:flex-end}
+.fot.img{background:linear-gradient(135deg,#4a3420,#b07a36)}
+.fot.on{border-color:#f5c518}
+.fot b{font:22px Bebas Neue}
+.fot small{font-size:11px;font-weight:600}
+.s-girato{color:#6fcf7b}.s-tavola{color:#f5c518}.s-scritto{color:#a39a85}
+</style></head><body>
+<header>
+  <span class="logo">TROUPE</span>
+  <span class="titolo">Film · <b>Il primo cliente</b></span>
+  <nav><a><i>✓</i>Scrittura</a><a class="on">Storyboard</a><a>Riprese</a><a>Montaggio</a></nav>
+  <span class="cta">Approva le 4 tavole e gira · ~60 crediti</span>
+</header>
+<main>
+  <section class="palco">
+    <h2>Inquadratura 2 <small>scena 1 · 5s · dettaglio, fisso</small></h2>
+    <div class="quadro"><span>STORYBOARD</span></div>
+  </section>
+  <aside>
+    <div><p class="lbl">Dal copione</p>
+      <div class="copione"><b>1. Bar Sport, esterno — alba</b>Il gatto, seduto, lo fissa.<br><br><b style="text-align:center">Gennaro</b><span style="display:block;text-align:center">Sempre puntuale, tu.</span></div></div>
+    <div><p class="lbl">Luce</p><p>Riflesso caldo dalla vetrina, contro freddo dell'alba</p></div>
+    <div><p class="lbl">Prompt per Higgsfield</p><p class="prompt">Close-up, static. A large ginger tabby cat with green eyes sits on wet cobblestones…</p></div>
+    <div class="azioni"><span class="btn">🖼️ Rifai la tavola</span><span class="btn">● Gira solo questa</span><span class="btn">✏️ Modifica</span></div>
+  </aside>
+</main>
+<footer>
+  <div class="riga"><span>Pellicola · 4 inquadrature · 20s</span><span>● girata · ● tavola · ● scritta</span></div>
+  <div class="pellicola">
+    <div class="fot img"><b>#1</b><small class="s-tavola">Tavola pronta</small></div>
+    <div class="fot img on"><b>#2</b><small class="s-tavola">Tavola pronta</small></div>
+    <div class="fot img"><b>#3</b><small class="s-tavola">Tavola pronta</small></div>
+    <div class="fot"><b>#4</b><small class="s-scritto">Solo scritta</small></div>
+  </div>
+</footer>
+</body></html>

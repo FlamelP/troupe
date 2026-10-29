@@ -1,0 +1,495 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-29T12:30:50+00:00",
+  "title": "Design System: Troupe",
+  "extensions": {
+    "colorMeta": {
+      "giallo": {
+        "role": "primary",
+        "displayName": "Giallo ciak",
+        "canonical": "oklch(84.2% 0.168 90.4)",
+        "tonalRamp": [
+          "oklch(15% 0.060 90.4)",
+          "oklch(25% 0.168 90.4)",
+          "oklch(36% 0.168 90.4)",
+          "oklch(48% 0.168 90.4)",
+          "oklch(60% 0.168 90.4)",
+          "oklch(72% 0.168 90.4)",
+          "oklch(84% 0.168 90.4)",
+          "oklch(95% 0.168 90.4)"
+        ]
+      },
+      "giallo-chiaro": {
+        "role": "primary",
+        "displayName": "Giallo acceso",
+        "canonical": "oklch(89.1% 0.159 93.2)",
+        "tonalRamp": [
+          "oklch(15% 0.060 93.2)",
+          "oklch(25% 0.159 93.2)",
+          "oklch(36% 0.159 93.2)",
+          "oklch(48% 0.159 93.2)",
+          "oklch(60% 0.159 93.2)",
+          "oklch(72% 0.159 93.2)",
+          "oklch(84% 0.159 93.2)",
+          "oklch(95% 0.159 93.2)"
+        ]
+      },
+      "giallo-fondo": {
+        "role": "primary",
+        "displayName": "Fondo giallo",
+        "canonical": "oklch(26.6% 0.042 94.3)",
+        "tonalRamp": [
+          "oklch(15% 0.042 94.3)",
+          "oklch(25% 0.042 94.3)",
+          "oklch(36% 0.042 94.3)",
+          "oklch(48% 0.042 94.3)",
+          "oklch(60% 0.042 94.3)",
+          "oklch(72% 0.042 94.3)",
+          "oklch(84% 0.042 94.3)",
+          "oklch(95% 0.042 94.3)"
+        ]
+      },
+      "giallo-testo": {
+        "role": "primary",
+        "displayName": "Testo giallo",
+        "canonical": "oklch(89.8% 0.122 93.8)",
+        "tonalRamp": [
+          "oklch(15% 0.060 93.8)",
+          "oklch(25% 0.122 93.8)",
+          "oklch(36% 0.122 93.8)",
+          "oklch(48% 0.122 93.8)",
+          "oklch(60% 0.122 93.8)",
+          "oklch(72% 0.122 93.8)",
+          "oklch(84% 0.122 93.8)",
+          "oklch(95% 0.122 93.8)"
+        ]
+      },
+      "verde": {
+        "role": "secondary",
+        "displayName": "Verde fatto",
+        "canonical": "oklch(77.5% 0.149 146.7)",
+        "tonalRamp": [
+          "oklch(15% 0.060 146.7)",
+          "oklch(25% 0.149 146.7)",
+          "oklch(36% 0.149 146.7)",
+          "oklch(48% 0.149 146.7)",
+          "oklch(60% 0.149 146.7)",
+          "oklch(72% 0.149 146.7)",
+          "oklch(84% 0.149 146.7)",
+          "oklch(95% 0.149 146.7)"
+        ]
+      },
+      "rosso": {
+        "role": "tertiary",
+        "displayName": "Rosso rec",
+        "canonical": "oklch(54.2% 0.186 30.9)",
+        "tonalRamp": [
+          "oklch(15% 0.060 30.9)",
+          "oklch(25% 0.170 30.9)",
+          "oklch(36% 0.170 30.9)",
+          "oklch(48% 0.170 30.9)",
+          "oklch(60% 0.170 30.9)",
+          "oklch(72% 0.170 30.9)",
+          "oklch(84% 0.170 30.9)",
+          "oklch(95% 0.170 30.9)"
+        ]
+      },
+      "rosso-chiaro": {
+        "role": "tertiary",
+        "displayName": "Rosso chiaro",
+        "canonical": "oklch(79.3% 0.120 28.8)",
+        "tonalRamp": [
+          "oklch(15% 0.060 28.8)",
+          "oklch(25% 0.120 28.8)",
+          "oklch(36% 0.120 28.8)",
+          "oklch(48% 0.120 28.8)",
+          "oklch(60% 0.120 28.8)",
+          "oklch(72% 0.120 28.8)",
+          "oklch(84% 0.120 28.8)",
+          "oklch(95% 0.120 28.8)"
+        ]
+      },
+      "nero": {
+        "role": "neutral",
+        "displayName": "Nero di sala",
+        "canonical": "oklch(16.4% 0.004 84.6)",
+        "tonalRamp": [
+          "oklch(15% 0.004 84.6)",
+          "oklch(25% 0.004 84.6)",
+          "oklch(36% 0.004 84.6)",
+          "oklch(48% 0.004 84.6)",
+          "oklch(60% 0.004 84.6)",
+          "oklch(72% 0.004 84.6)",
+          "oklch(84% 0.004 84.6)",
+          "oklch(95% 0.004 84.6)"
+        ]
+      },
+      "pannello": {
+        "role": "neutral",
+        "displayName": "Pannello",
+        "canonical": "oklch(20.0% 0.014 94.0)",
+        "tonalRamp": [
+          "oklch(15% 0.014 94.0)",
+          "oklch(25% 0.014 94.0)",
+          "oklch(36% 0.014 94.0)",
+          "oklch(48% 0.014 94.0)",
+          "oklch(60% 0.014 94.0)",
+          "oklch(72% 0.014 94.0)",
+          "oklch(84% 0.014 94.0)",
+          "oklch(95% 0.014 94.0)"
+        ]
+      },
+      "pannello-2": {
+        "role": "neutral",
+        "displayName": "Pannello 2",
+        "canonical": "oklch(23.6% 0.015 89.9)",
+        "tonalRamp": [
+          "oklch(15% 0.015 89.9)",
+          "oklch(25% 0.015 89.9)",
+          "oklch(36% 0.015 89.9)",
+          "oklch(48% 0.015 89.9)",
+          "oklch(60% 0.015 89.9)",
+          "oklch(72% 0.015 89.9)",
+          "oklch(84% 0.015 89.9)",
+          "oklch(95% 0.015 89.9)"
+        ]
+      },
+      "pannello-3": {
+        "role": "neutral",
+        "displayName": "Pannello 3",
+        "canonical": "oklch(27.4% 0.019 88.8)",
+        "tonalRamp": [
+          "oklch(15% 0.019 88.8)",
+          "oklch(25% 0.019 88.8)",
+          "oklch(36% 0.019 88.8)",
+          "oklch(48% 0.019 88.8)",
+          "oklch(60% 0.019 88.8)",
+          "oklch(72% 0.019 88.8)",
+          "oklch(84% 0.019 88.8)",
+          "oklch(95% 0.019 88.8)"
+        ]
+      },
+      "linea": {
+        "role": "neutral",
+        "displayName": "Filetto",
+        "canonical": "oklch(30.3% 0.022 88.1)",
+        "tonalRamp": [
+          "oklch(15% 0.022 88.1)",
+          "oklch(25% 0.022 88.1)",
+          "oklch(36% 0.022 88.1)",
+          "oklch(48% 0.022 88.1)",
+          "oklch(60% 0.022 88.1)",
+          "oklch(72% 0.022 88.1)",
+          "oklch(84% 0.022 88.1)",
+          "oklch(95% 0.022 88.1)"
+        ]
+      },
+      "linea-forte": {
+        "role": "neutral",
+        "displayName": "Filetto forte",
+        "canonical": "oklch(38.5% 0.026 85.9)",
+        "tonalRamp": [
+          "oklch(15% 0.026 85.9)",
+          "oklch(25% 0.026 85.9)",
+          "oklch(36% 0.026 85.9)",
+          "oklch(48% 0.026 85.9)",
+          "oklch(60% 0.026 85.9)",
+          "oklch(72% 0.026 85.9)",
+          "oklch(84% 0.026 85.9)",
+          "oklch(95% 0.026 85.9)"
+        ]
+      },
+      "testo": {
+        "role": "neutral",
+        "displayName": "Testo carta",
+        "canonical": "oklch(93.2% 0.023 87.2)",
+        "tonalRamp": [
+          "oklch(15% 0.023 87.2)",
+          "oklch(25% 0.023 87.2)",
+          "oklch(36% 0.023 87.2)",
+          "oklch(48% 0.023 87.2)",
+          "oklch(60% 0.023 87.2)",
+          "oklch(72% 0.023 87.2)",
+          "oklch(84% 0.023 87.2)",
+          "oklch(95% 0.023 87.2)"
+        ]
+      },
+      "tenue": {
+        "role": "neutral",
+        "displayName": "Testo tenue",
+        "canonical": "oklch(68.8% 0.032 87.6)",
+        "tonalRamp": [
+          "oklch(15% 0.032 87.6)",
+          "oklch(25% 0.032 87.6)",
+          "oklch(36% 0.032 87.6)",
+          "oklch(48% 0.032 87.6)",
+          "oklch(60% 0.032 87.6)",
+          "oklch(72% 0.032 87.6)",
+          "oklch(84% 0.032 87.6)",
+          "oklch(95% 0.032 87.6)"
+        ]
+      },
+      "carta": {
+        "role": "neutral",
+        "displayName": "Carta copione",
+        "canonical": "oklch(95.8% 0.018 89.4)",
+        "tonalRamp": [
+          "oklch(15% 0.018 89.4)",
+          "oklch(25% 0.018 89.4)",
+          "oklch(36% 0.018 89.4)",
+          "oklch(48% 0.018 89.4)",
+          "oklch(60% 0.018 89.4)",
+          "oklch(72% 0.018 89.4)",
+          "oklch(84% 0.018 89.4)",
+          "oklch(95% 0.018 89.4)"
+        ]
+      },
+      "inchiostro": {
+        "role": "neutral",
+        "displayName": "Inchiostro",
+        "canonical": "oklch(21.9% 0.012 84.5)",
+        "tonalRamp": [
+          "oklch(15% 0.012 84.5)",
+          "oklch(25% 0.012 84.5)",
+          "oklch(36% 0.012 84.5)",
+          "oklch(48% 0.012 84.5)",
+          "oklch(60% 0.012 84.5)",
+          "oklch(72% 0.012 84.5)",
+          "oklch(84% 0.012 84.5)",
+          "oklch(95% 0.012 84.5)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Titolo di pagina e di fase; 44px sotto 900px."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Titoli di sezione, dialoghi, gruppi; nome del film nella rotaia a 30px."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Titoli di carte; 22px per le inquadrature."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Tutto il testo dell'interfaccia, cifre tabellari."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Etichette dei campi, schede, metadati; 12px/600 per etichette di dato."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Testo dei pulsanti; 13px nella variante piccola."
+      },
+      "script": {
+        "displayName": "Copione",
+        "purpose": "Copione, prompt, registro, descrizioni in inglese."
+      }
+    },
+    "shadows": [
+      {
+        "name": "foglio",
+        "value": "0 24px 50px -24px rgba(0, 0, 0, .8)",
+        "purpose": "Solo la pagina del copione."
+      },
+      {
+        "name": "dialogo",
+        "value": "0 30px 60px -20px rgba(0, 0, 0, .8)",
+        "purpose": "Dialoghi modali, con fondo rgba(0,0,0,.65)."
+      },
+      {
+        "name": "avviso",
+        "value": "0 12px 30px -8px rgba(0, 0, 0, .7)",
+        "purpose": "Avviso in basso al centro."
+      }
+    ],
+    "motion": [
+      {
+        "name": "rapido",
+        "value": "160ms cubic-bezier(.2, .8, .2, 1)",
+        "purpose": "Transizioni di hover e stato su pulsanti, campi, voci, carte."
+      },
+      {
+        "name": "entra",
+        "value": "420ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "La banda del prossimo passo entra dall'alto di 4px quando cambia."
+      },
+      {
+        "name": "diventa-verde",
+        "value": "700ms cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Il segno di fase passa da giallo a verde scalando da 0.7."
+      },
+      {
+        "name": "gira",
+        "value": "700ms linear infinite",
+        "purpose": "Spinner a cerchio aperto per pulsanti in attesa e lavori in corso."
+      },
+      {
+        "name": "scorre",
+        "value": "1.2s linear infinite",
+        "purpose": "Scheletro di caricamento."
+      },
+      {
+        "name": "riduzione",
+        "value": "prefers-reduced-motion: 1ms",
+        "purpose": "Animazioni e transizioni annullate quando richiesto."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "stretto",
+        "value": "900px"
+      },
+      {
+        "name": "stampa",
+        "value": "print"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Pulsante primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "L'unica azione gialla della vista, di solito nella banda del prossimo passo.",
+      "html": "<button class=\"ds-btn ds-btn-primario\">Scarica le clip</button>",
+      "css": ".ds-btn { display:inline-flex; align-items:center; gap:8px; font-family: 'Archivo', system-ui, sans-serif; font-weight:600; font-size:14px; line-height:1; color:var(--testo,#efe8d8); background:var(--pannello-2,#211e16); border:1px solid var(--linea,#332e22); border-radius:99px; padding:10px 18px; cursor:pointer; transition: background 160ms cubic-bezier(.2,.8,.2,1), border-color 160ms cubic-bezier(.2,.8,.2,1); } .ds-btn:active { transform: translateY(1px); } .ds-btn:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; } .ds-btn-primario { background:var(--giallo,#f5c518); border-color:var(--giallo,#f5c518); color:var(--inchiostro,#1d1a14); } .ds-btn-primario:hover { background:var(--giallo-chiaro,#ffd84a); border-color:var(--giallo-chiaro,#ffd84a); }"
+    },
+    {
+      "name": "Pulsante secondario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Azioni di fase accanto al titolo: Chiedi una modifica, Rifai.",
+      "html": "<button class=\"ds-btn-sec\">Chiedi una modifica</button>",
+      "css": ".ds-btn-sec { font-family: 'Archivo', system-ui, sans-serif; font-weight:600; font-size:14px; line-height:1; color:var(--testo,#efe8d8); background:var(--pannello-2,#211e16); border:1px solid var(--linea,#332e22); border-radius:99px; padding:10px 18px; cursor:pointer; transition: background 160ms cubic-bezier(.2,.8,.2,1), border-color 160ms cubic-bezier(.2,.8,.2,1); } .ds-btn-sec:hover { background:var(--pannello-3,#2b271d); border-color:var(--linea-forte,#4a4334); } .ds-btn-sec:active { transform: translateY(1px); } .ds-btn-sec:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; }"
+    },
+    {
+      "name": "Pulsante rec",
+      "kind": "button",
+      "refersTo": "button-rec",
+      "description": "Spende crediti o cancella: Gira, conferme distruttive.",
+      "html": "<button class=\"ds-btn-rec\">Gira</button>",
+      "css": ".ds-btn-rec { font-family: 'Archivo', system-ui, sans-serif; font-weight:600; font-size:14px; line-height:1; color:#fff; background:var(--rosso,#c4321f); border:1px solid var(--rosso,#c4321f); border-radius:99px; padding:10px 18px; cursor:pointer; transition: background 160ms cubic-bezier(.2,.8,.2,1); } .ds-btn-rec:hover { background:#a92a19; border-color:#a92a19; } .ds-btn-rec:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; }"
+    },
+    {
+      "name": "Pulsante testuale",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Azioni minori e di gestione: Stampa, Rinomina, Elimina.",
+      "html": "<button class=\"ds-btn-testo\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 9V2h12v7\"/><path d=\"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2\"/><rect x=\"6\" y=\"14\" width=\"12\" height=\"8\"/></svg>Stampa</button>",
+      "css": ".ds-btn-testo { display:inline-flex; align-items:center; gap:8px; font-family: 'Archivo', system-ui, sans-serif; font-weight:600; font-size:14px; line-height:1; color:var(--tenue,#a39a85); background:none; border:1px solid transparent; border-radius:99px; padding:10px 8px; cursor:pointer; transition: background 160ms cubic-bezier(.2,.8,.2,1); } .ds-btn-testo:hover { background:var(--pannello-2,#211e16); color:var(--testo,#efe8d8); } .ds-btn-testo:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; }"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo di testo con etichetta sopra; il filetto diventa giallo al focus.",
+      "html": "<label class=\"ds-campo\">Titolo del film<input class=\"ds-input\" placeholder=\"Es. Il primo cliente\"></label>",
+      "css": ".ds-campo { display:grid; gap:6px; font-family: 'Archivo', system-ui, sans-serif; font-size:13px; font-weight:500; color:var(--tenue,#a39a85); } .ds-input { font-family: 'Archivo', system-ui, sans-serif; font-size:15px; color:var(--testo,#efe8d8); background:var(--pannello,#18160f); border:1px solid var(--linea,#332e22); border-radius:10px; padding:11px 13px; outline:none; transition:border-color 160ms cubic-bezier(.2,.8,.2,1); } .ds-input::placeholder { color:#8f876f; } .ds-input:hover { border-color:var(--linea-forte,#4a4334); } .ds-input:focus { border-color:var(--giallo,#f5c518); }"
+    },
+    {
+      "name": "Segmento",
+      "kind": "chip",
+      "refersTo": "segment",
+      "description": "Scelta singola a pillola nella procedura del nuovo film.",
+      "html": "<span class=\"ds-seg\">Spot</span> <span class=\"ds-seg ds-seg-on\">Corto narrativo</span>",
+      "css": ".ds-seg { display:inline-flex; align-items:center; gap:8px; font-family: 'Archivo', system-ui, sans-serif; font-size:13px; padding:8px 14px; border-radius:99px; border:1px solid var(--linea,#332e22); background:var(--pannello,#18160f); color:var(--testo,#efe8d8); cursor:pointer; transition:border-color 160ms cubic-bezier(.2,.8,.2,1); } .ds-seg:hover { border-color:var(--linea-forte,#4a4334); } .ds-seg-on, .ds-seg-on:hover { border-color:var(--giallo,#f5c518); background:var(--giallo-fondo,#2c250b); color:var(--giallo-testo,#f8dc7a); }"
+    },
+    {
+      "name": "Rotaia delle fasi",
+      "kind": "nav",
+      "refersTo": "rail-item",
+      "description": "Le quattro fasi con segno di stato: fatta in verde, prossima in giallo, corrente su pannello 3.",
+      "html": "<nav class=\"ds-rotaia\"><a class=\"ds-voce ds-fatta ds-corrente\"><span class=\"ds-segno\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg></span><span>Scrittura</span><small>copione e cast</small></a><a class=\"ds-voce ds-fatta\"><span class=\"ds-segno\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg></span><span>Pre-produzione</span><small>4/4 tavole</small></a><a class=\"ds-voce ds-ora\"><span class=\"ds-segno\">3</span><span>Riprese</span><small>0/4 clip</small></a><a class=\"ds-voce\"><span class=\"ds-segno\">4</span><span>Montaggio ed export</span><small></small></a></nav>",
+      "css": ".ds-rotaia { display:grid; gap:2px; width:252px; padding:14px; background:var(--pannello,#18160f); font-family: 'Archivo', system-ui, sans-serif; font-size:15px; } .ds-voce { display:grid; grid-template-columns:26px 1fr auto; align-items:center; gap:10px; padding:10px; border-radius:10px; font-weight:500; color:var(--testo,#efe8d8); text-decoration:none; cursor:pointer; transition:background 160ms cubic-bezier(.2,.8,.2,1); } .ds-voce:hover { background:var(--pannello-2,#211e16); } .ds-voce:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; } .ds-corrente { background:var(--pannello-3,#2b271d); } .ds-voce small { color:var(--tenue,#a39a85); font-size:12px; font-weight:400; } .ds-segno { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; border:1.5px solid var(--linea-forte,#4a4334); color:var(--tenue,#a39a85); font-size:12px; font-weight:600; } .ds-fatta .ds-segno { background:var(--verde,#6fcf7b); border-color:var(--verde,#6fcf7b); color:var(--nero,#0f0e0c); } .ds-ora, .ds-ora small { color:var(--giallo-testo,#f8dc7a); } .ds-ora .ds-segno { border-color:var(--giallo,#f5c518); color:var(--giallo,#f5c518); }"
+    },
+    {
+      "name": "Banda del prossimo passo",
+      "kind": "custom",
+      "refersTo": "next-step-band",
+      "description": "Il componente firma: dice il passo successivo con una sola azione primaria.",
+      "html": "<section class=\"ds-prossimo\"><p class=\"ds-p-testo\"><strong>Le clip sono girate.</strong> Installa ffmpeg per montarle in un unico film, oppure scaricale.</p><button class=\"ds-p-btn\">Scarica le clip</button></section>",
+      "css": ".ds-prossimo { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; padding:16px 18px 16px 20px; border-radius:14px; background:var(--giallo-fondo,#2c250b); border:1px solid rgba(245,197,24,.55); font-family: 'Archivo', system-ui, sans-serif; font-size:15px; line-height:1.55; } .ds-p-testo { flex:1 1 320px; margin:0; color:var(--giallo-testo,#f8dc7a); } .ds-p-testo strong { color:var(--giallo,#f5c518); font-weight:600; } .ds-p-btn { font-family: 'Archivo', system-ui, sans-serif; font-weight:600; font-size:14px; line-height:1; background:var(--giallo,#f5c518); color:var(--inchiostro,#1d1a14); border:1px solid var(--giallo,#f5c518); border-radius:99px; padding:10px 18px; cursor:pointer; } .ds-p-btn:hover { background:var(--giallo-chiaro,#ffd84a); } .ds-p-btn:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; }"
+    },
+    {
+      "name": "Carta del film",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Carta della home con copertina 16:9, titolo Bebas e stato di fase.",
+      "html": "<a class=\"ds-film\"><div class=\"ds-cop\">IL PRIMO CLIENTE</div><div class=\"ds-corpo\"><h2 class=\"ds-titolo\">Il primo cliente</h2><p class=\"ds-log\">Ogni mattina al bar di Gennaro entra un gatto che sembra sapere tutto.</p><p class=\"ds-stato\">Riprese · 0/4 clip</p></div></a>",
+      "css": ".ds-film { display:grid; width:280px; text-decoration:none; color:var(--testo,#efe8d8); border-radius:14px; background:var(--pannello,#18160f); border:1px solid var(--linea,#332e22); overflow:hidden; transition:border-color 160ms cubic-bezier(.2,.8,.2,1), transform 160ms cubic-bezier(.2,.8,.2,1); font-family: 'Archivo', system-ui, sans-serif; } .ds-film:hover { border-color:var(--linea-forte,#4a4334); transform:translateY(-2px); } .ds-film:focus-visible { outline:2px solid var(--giallo,#f5c518); outline-offset:2px; } .ds-cop { aspect-ratio:16/9; background:var(--pannello-2,#211e16); display:grid; place-items:center; font:40px/1 'Bebas Neue', Oswald, sans-serif; color:#8a826f; text-align:center; padding:0 20px; } .ds-corpo { padding:14px 16px 16px; display:grid; gap:6px; } .ds-titolo { margin:0; font:26px/1 'Bebas Neue', Oswald, sans-serif; letter-spacing:.02em; text-transform:uppercase; } .ds-log { margin:0; color:var(--tenue,#a39a85); font-size:13px; } .ds-stato { margin:0; font-size:13px; font-weight:600; }"
+    },
+    {
+      "name": "Pagina del copione",
+      "kind": "custom",
+      "refersTo": "script-page",
+      "description": "L'unica superficie chiara: il copione in Courier Prime su carta.",
+      "html": "<article class=\"ds-copione\"><p class=\"ds-c-int\">1. Bar Sport, esterno — alba</p><p class=\"ds-c-amb\">narrow Naples alley at dawn, wet cobblestones</p><p>Gennaro alza la saracinesca. Il gatto è già lì.</p><p class=\"ds-c-pers\">Gennaro</p><p class=\"ds-c-bat\">Sempre puntuale, tu.</p></article>",
+      "css": ".ds-copione { background:var(--carta,#f6f1e4); color:var(--inchiostro,#1d1a14); font:15px/1.6 'Courier Prime', 'Courier New', monospace; padding:40px 48px; border-radius:4px; max-width:520px; box-shadow:0 24px 50px -24px rgba(0,0,0,.8); } .ds-copione p { margin:0 0 12px; } .ds-c-int { font-weight:700; text-transform:uppercase; } .ds-c-amb { font-size:13px; color:#5d5444; font-style:italic; } .ds-c-pers { text-align:center; text-transform:uppercase; margin-bottom:0 !important; } .ds-c-bat { max-width:300px; margin:0 auto 16px !important; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "L'ufficio di produzione",
+    "overview": "Troupe è la stanza dove si tiene il film mentre passa di mano in mano: un ufficio di produzione notturno, quasi nero e caldo, con i fogli che contano messi sul tavolo. Ogni film percorre le stesse quattro fasi in ordine (Scrittura, Pre-produzione, Riprese, Montaggio ed export) e lo schermo dice sempre il passo successivo. La gerarchia non nasce da tanti colori ma da un solo giallo che indica dove sei e cosa fare adesso; il resto sono superfici scure a strati e filetti sottili.\n\nLa densità è da strumento di lavoro, non da vetrina: corpo a 15px, righe compatte, pannelli con filetto da 1px, numeri tabellari ovunque. I titoli di pagina e di film sono in Bebas Neue, maiuscolo condensato da cartellone, e danno la voce di cinema; tutta l'interfaccia è in Archivo. Il copione è l'unico oggetto chiaro: una pagina carta in Courier Prime posata sul fondo scuro, come un foglio vero sul tavolo.\n\nIl lavoro procede per approvazioni: ogni passo economico precede uno costoso. Per questo il rosso è riservato a ciò che spende crediti o distrugge, e il verde a ciò che è fatto. Il sistema rifiuta la pagina unica con schede e una barra di pulsanti tutti uguali: c'è sempre un'azione primaria, una sola.",
+    "keyCharacteristics": [
+      "Fondo quasi nero caldo con tre livelli di pannello e filetti da 1px al posto delle ombre.",
+      "Un solo giallo per fase corrente, banda del prossimo passo, azione primaria e selezione.",
+      "Verde solo per \"fatto\", rosso solo per spesa, pericolo e collegamenti mancanti.",
+      "Bebas Neue per i titoli, Archivo per l'interfaccia, Courier Prime solo per copione, prompt e registro.",
+      "Pulsanti a pillola, campi e pannelli con angoli morbidi (10px e 14px).",
+      "Un solo set di icone a tratto da 1.75px, inline SVG."
+    ],
+    "rules": [
+      {
+        "name": "The One Yellow Rule",
+        "body": "Il giallo dice \"sei qui\" o \"fai questo\". Una schermata ha una sola azione primaria gialla; tutte le altre azioni sono secondarie o testuali.",
+        "section": "colors"
+      },
+      {
+        "name": "The Spend Is Red Rule",
+        "body": "Il rosso pieno compare solo su ciò che costa crediti o cancella (Gira, conferme di eliminazione) e sugli errori. Mai per decorare.",
+        "section": "colors"
+      },
+      {
+        "name": "The Done Is Green Rule",
+        "body": "Il verde significa completato o funzionante, nient'altro.",
+        "section": "colors"
+      },
+      {
+        "name": "The Typewriter Rule",
+        "body": "Courier Prime è riservato a ciò che è scritto dalla troupe o va nei prompt: copione, prompt, registro, descrizioni in inglese. Mai per etichette o interfaccia.",
+        "section": "typography"
+      },
+      {
+        "name": "The Marquee Rule",
+        "body": "Bebas Neue solo per nomi e titoli (pagine, fasi, film, sezioni, carte, numeri grandi), mai per frasi o testo corrente. Non ha pesi: la gerarchia si fa con la dimensione.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Office Rule",
+        "body": "Pannelli, carte, campi e pulsanti non hanno ombra: si distinguono per livello tonale e filetto. L'hover schiarisce il livello o il filetto; solo la carta del film si solleva di 2px.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** usare i token di `:root` per ogni colore, raggio e font; il giallo solo per stato corrente, prossimo passo, primaria e selezione.",
+      "**Do** mettere una sola azione primaria gialla per vista, di solito nella banda del prossimo passo.",
+      "**Do** separare superfici con livello tonale e filetto da 1px; riservare l'ombra a copione, dialoghi e avviso.",
+      "**Do** disegnare le icone con il set a tratto da 1.75px (18px, 15px nella variante piccola) in currentColor.",
+      "**Do** usare il pulsante rec rosso per ogni azione che spende crediti o cancella, preceduta da una stima o una conferma.",
+      "**Do** mantenere le cifre tabellari e le transizioni a 160ms, rispettando la riduzione del movimento."
+    ],
+    "donts": [
+      "**Don't** mettere Bebas Neue su frasi, pulsanti o etichette, né Courier Prime sull'interfaccia.",
+      "**Don't** usare il giallo come decorazione o per più di un'azione primaria nella stessa vista.",
+      "**Don't** usare il verde o il rosso fuori dal loro significato di stato.",
+      "**Don't** aggiungere ombre a carte, pannelli o pulsanti.",
+      "**Don't** introdurre icone a riempimento, icone di altri set o caratteri usati come icone.",
+      "**Don't** costruire una pagina unica con una barra di pulsanti tutti uguali: ogni film segue le quattro fasi e la vista dice il passo successivo."
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Courier+Prime&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;background:#0f0e0c;color:#efe8d8;font:14px/1.5 Archivo,sans-serif;display:grid;grid-template-columns:280px 1fr}
+aside{background:#18160f;border-right:1px solid #332e22;padding:22px 16px;display:grid;align-content:start;gap:4px}
+.logo{font:28px Bebas Neue;letter-spacing:.08em;padding:0 8px 18px}
+.indietro{color:#a39a85;font-size:13px;padding:0 8px 6px}
+.film{font:30px/1 Bebas Neue;letter-spacing:.03em;padding:0 8px 18px}
+.fase{display:flex;align-items:center;gap:12px;padding:12px;border-radius:10px;font-weight:500}
+.fase i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:12px;border:1.5px solid #4a4334;color:#a39a85}
+.fase.fatta i{background:#6fcf7b;border-color:#6fcf7b;color:#0f0e0c}
+.fase.ora{background:#3a300c;color:#f5c518}
+.fase.ora i{border-color:#f5c518;color:#f5c518}
+.fase small{margin-left:auto;color:#a39a85;font-size:12px}
+.fase.ora small{color:#f5d76a}
+.sep{height:1px;background:#332e22;margin:12px 8px}
+main{padding:28px 40px;display:grid;grid-template-rows:auto auto 1fr;gap:22px;min-width:0}
+.prossimo{display:flex;align-items:center;gap:16px;background:#3a300c;border:1px solid #f5c518;border-radius:14px;padding:16px 20px}
+.prossimo b{color:#f5c518}
+.cta{margin-left:auto;background:#f5c518;color:#1d1a14;font-weight:600;padding:12px 22px;border-radius:99px}
+h1{font:48px/1 Bebas Neue;letter-spacing:.02em}
+h1 small{font:500 14px Archivo;color:#a39a85;margin-left:12px;letter-spacing:0}
+.griglia{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;align-content:start}
+.tav{background:#18160f;border:1px solid #332e22;border-radius:12px;overflow:hidden}
+.tav .img{aspect-ratio:16/10;background:linear-gradient(135deg,#4a3420,#b07a36)}
+.tav .img.vuota{background:#211e16;display:grid;place-items:center;font:44px Bebas Neue;color:#8a826f}
+.tav div.c{padding:12px 14px}
+.tav h2{font:20px Bebas Neue;letter-spacing:.04em}
+.tav p{color:#a39a85;font-size:13px}
+.tav .az{display:flex;gap:6px;margin-top:10px}
+.btn{border:1px solid #332e22;background:#211e16;border-radius:99px;padding:6px 12px;font-weight:600;font-size:12px}
+.ok{color:#6fcf7b;font-size:12px;font-weight:600}
+</style></head><body>
+<aside>
+  <span class="logo">TROUPE</span>
+  <span class="indietro">← Tutti i film</span>
+  <span class="film">Il primo cliente</span>
+  <span class="fase fatta"><i>✓</i>Scrittura<small>copione, cast</small></span>
+  <span class="fase ora"><i>2</i>Pre-produzione<small>3/4 tavole</small></span>
+  <span class="fase"><i>3</i>Riprese</span>
+  <span class="fase"><i>4</i>Montaggio ed export</span>
+  <span class="sep"></span>
+  <span class="fase"><i>▦</i>Materiali<small>2</small></span>
+  <span class="fase"><i>✎</i>Note della troupe</span>
+</aside>
+<main>
+  <div class="prossimo"><span><b>Prossimo passo:</b> manca la tavola dell'inquadratura 4. Poi puoi girare.</span><span class="cta">🖼️ Fai l'ultima tavola</span></div>
+  <h1>Pre-produzione <small>Storyboard: un'immagine per inquadratura, prima di spendere crediti video</small></h1>
+  <div class="griglia">
+    <div class="tav"><div class="img"></div><div class="c"><h2>#1 · 5s</h2><p>Gennaro alza la saracinesca</p><div class="az"><span class="ok">✓ Approvata</span></div></div></div>
+    <div class="tav"><div class="img"></div><div class="c"><h2>#2 · 5s</h2><p>Il gatto lo fissa</p><div class="az"><span class="btn">Approva</span><span class="btn">Rifai</span></div></div></div>
+    <div class="tav"><div class="img"></div><div class="c"><h2>#3 · 5s</h2><p>Due tazzine sul bancone</p><div class="az"><span class="btn">Approva</span><span class="btn">Rifai</span></div></div></div>
+    <div class="tav"><div class="img vuota">#4</div><div class="c"><h2>#4 · 5s</h2><p>Brindano</p><div class="az"><span class="btn">Fai la tavola</span></div></div></div>
+  </div>
+</main>
+</body></html>

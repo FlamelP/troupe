@@ -1,0 +1,43 @@
+{
+  "title": "Come organizzare Troupe",
+  "question": "Tre strutture per l'app, stesso stile (scuro, giallo, copione in Courier). Scegline una: cambia come navighi tra i film e le fasi.",
+  "options": [
+    {
+      "id": "moviola",
+      "kind": "assigned",
+      "kicker": "THE ROLL",
+      "label": "Moviola",
+      "thesis": "Il film è una striscia di pellicola: ogni inquadratura è un fotogramma che mostra a che punto è.",
+      "palette": ["#0f0e0c", "#18160f", "#f5c518", "#efe8d8", "#6fcf7b"],
+      "materials": ["striscia di fotogrammi con lo stato", "fasi come schede in alto", "pannello dettagli a destra"],
+      "viewport": "In alto le fasi (Scrittura, Storyboard, Riprese, Montaggio) e un solo bottone giallo col prossimo passo; al centro l'inquadratura scelta grande; a destra copione, luce e prompt; in basso la pellicola con tutte le inquadrature e il loro stato.",
+      "risk": "Su telefono la pellicola diventa una fila da scorrere: va curata bene.",
+      "html": ".impeccable/mocks/decision/moviola.html"
+    },
+    {
+      "id": "ufficio",
+      "kind": "dealt",
+      "label": "Ufficio di produzione",
+      "thesis": "Ogni film ha una colonna con le sue fasi e un segno di avanzamento: la struttura delle app che conosci già.",
+      "palette": ["#0f0e0c", "#211e16", "#f5c518", "#efe8d8", "#a39a85"],
+      "materials": ["menu laterale delle fasi con spunte", "fascia 'prossimo passo' in cima", "contenuto a schermo pieno per fase"],
+      "viewport": "A sinistra il film con le fasi (Scrittura ✓, Pre-produzione ●, Riprese, Montaggio, Materiali); in cima a ogni fase una fascia gialla col prossimo passo; sotto, il contenuto di quella fase a tutta larghezza.",
+      "risk": "È la più familiare e la meno memorabile.",
+      "html": ".impeccable/mocks/decision/ufficio.html"
+    },
+    {
+      "id": "approvazioni",
+      "kind": "dealt",
+      "label": "Tavolo delle approvazioni",
+      "thesis": "Il film è una pila di decisioni da prendere in ordine: approvi, rifai o modifichi, una carta alla volta.",
+      "palette": ["#0f0e0c", "#18160f", "#f5c518", "#efe8d8", "#c4321f"],
+      "materials": ["carte di decisione in ordine di produzione", "carte fatte che si chiudono", "pensata prima per il telefono"],
+      "viewport": "Una colonna di carte: 'Approva il copione', 'Approva il cast', 'Approva 4 tavole', 'Gira 4 clip: ~60 crediti', 'Scarica il film'. Le fatte si chiudono in una riga, quella attiva è aperta e gialla.",
+      "risk": "Ottima per approvare, più lenta quando vuoi ritoccare un dettaglio preciso.",
+      "html": ".impeccable/mocks/decision/approvazioni.html"
+    }
+  ],
+  "reroll": true,
+  "buildPath": { "value": "code" },
+  "steer": true
+}

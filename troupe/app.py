@@ -98,10 +98,11 @@ def cartella_libera(titolo: str) -> Path:
 
 # (gruppo, variabile, etichetta, segreta, aiuto)
 IMPOSTAZIONI = [
-    ("Agenti", "ANTHROPIC_API_KEY", "Chiave Anthropic (Claude)", True, "Da console.anthropic.com → API Keys. Basta questa oppure quella OpenAI."),
-    ("Agenti", "OPENAI_API_KEY", "Chiave OpenAI", True, "Da platform.openai.com → API keys. Usata solo se manca quella di Claude."),
-    ("Agenti", "TROUPE_CLAUDE_MODEL", "Modello Claude", False, "Lascia vuoto per il predefinito (claude-opus-5-5)."),
-    ("Agenti", "TROUPE_OPENAI_MODEL", "Modello OpenAI", False, "Lascia vuoto per il predefinito (gpt-5)."),
+    ("Agenti", "TROUPE_PROVIDER", "Quale AI usa la troupe", False, "Scegli Claude oppure OpenAI: serve la chiave di quella scelta."),
+    ("Agenti", "ANTHROPIC_API_KEY", "Chiave Anthropic (Claude)", True, "Da console.anthropic.com → API Keys."),
+    ("Agenti", "OPENAI_API_KEY", "Chiave OpenAI", True, "Da platform.openai.com → API keys."),
+    ("Agenti", "TROUPE_CLAUDE_MODEL", "Modello Claude", False, "L'elenco arriva da Anthropic: sono i modelli che la tua chiave può usare."),
+    ("Agenti", "TROUPE_OPENAI_MODEL", "Modello OpenAI", False, "L'elenco arriva da OpenAI: sono i modelli di testo che la tua chiave può usare."),
     ("Higgsfield", "HF_KEY", "Chiave Higgsfield", True, "Nel formato chiave:segreto, dalla sezione API del tuo account Higgsfield."),
     ("Higgsfield", "HIGGSFIELD_VIDEO_MODEL", "Modello video", False, "Il percorso del modello copiato dalla documentazione Higgsfield."),
     ("Higgsfield", "HIGGSFIELD_IMAGE_MODEL", "Modello per lo storyboard", False, "Lascia vuoto per il predefinito (bytedance/seedream/v4/text-to-image)."),
@@ -157,6 +158,8 @@ def salva_impostazioni(corpo: NuoveImpostazioni):
         valore = valore.strip().replace("\n", "")
         if ammesse[chiave][3] and not valore:
             continue  # chiave segreta lasciata vuota: resta quella di prima
+        if chiave == "TROUPE_PROVIDER" and valore not in ("", *studio.CHIAVI_FORNITORI):
+            raise HTTPException(400, "Scegli Claude oppure OpenAI.")
         if valore and chiave in NUMERICHE:
             try:
                 NUMERICHE[chiave](valore)
@@ -174,6 +177,19 @@ def salva_impostazioni(corpo: NuoveImpostazioni):
             os.environ.pop(chiave, None)
     studio.ricarica_impostazioni()
     return leggi_impostazioni()
+
+
+@app.get("/api/modelli/{fornitore}")
+def modelli(fornitore: str):
+    if fornitore not in studio.CHIAVI_FORNITORI:
+        raise HTTPException(404, "Fornitore sconosciuto.")
+    if not os.getenv(studio.CHIAVI_FORNITORI[fornitore]):
+        raise HTTPException(400, "Inserisci e salva prima la chiave: poi l'elenco dei modelli arriva da solo.")
+    try:
+        return {"modelli": studio.elenca_modelli(fornitore),
+                "predefinito": {"anthropic": "claude-opus-5-5", "openai": "gpt-5"}[fornitore]}
+    except Exception as e:
+        raise HTTPException(502, f"{studio.NOMI_FORNITORI[fornitore]} non ha risposto: {e}. Controlla la chiave.")
 
 
 # ---------------------------------------------------------------------------
@@ -257,12 +273,18 @@ def elenco_progetti():
     progetti = []
     for bibbia_file in sorted(OUTPUT.glob("*/bibbia.json"), key=lambda p: p.stat().st_mtime, reverse=True):
         c = bibbia_file.parent
-        brief = json.loads(bibbia_file.read_text()).get("brief", {})
+        bibbia = json.loads(bibbia_file.read_text())
+        brief = bibbia.get("brief", {})
         copertina = next(iter(sorted(c.glob("storyboard_*.jpg"))), None)
         progetti.append({"id": c.name, "titolo": brief.get("titolo", c.name), "logline": brief.get("logline", ""),
                          "film": (c / "film.mp4").exists(), "in_lavorazione": c.name in occupati,
                          "copertina": copertina.name if copertina else None,
-                         "modificato": bibbia_file.stat().st_mtime})
+                         "modificato": bibbia_file.stat().st_mtime,
+                         # per mostrare in elenco a che fase è il film
+                         "completo": studio.primo_mancante(bibbia) is None,
+                         "inquadrature": len(bibbia.get("prompt", {}).get("inquadrature", [])),
+                         "tavole": len(list(c.glob("storyboard_*.jpg"))),
+                         "clip": len(list(c.glob("clip_*.mp4")))})
     return progetti
 
 

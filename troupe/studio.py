@@ -44,8 +44,10 @@ def log(messaggio: str) -> None:
 
 def ricarica_impostazioni() -> None:
     """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
-    global CLAUDE_MODEL, OPENAI_MODEL, HF_MODELLO_VIDEO, HF_MODELLO_IMMAGINI, HF_PARAMETRO_IMMAGINE
+    global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, HF_MODELLO_VIDEO, HF_MODELLO_IMMAGINI, HF_PARAMETRO_IMMAGINE
     global CREDITI_PER_SECONDO, RITENTATIVI
+    # "anthropic" o "openai"; vuoto = la prima che ha una chiave
+    FORNITORE = (os.getenv("TROUPE_PROVIDER") or "").strip().lower()
     CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
     OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL") or "gpt-5"
     HF_MODELLO_VIDEO = os.getenv("HIGGSFIELD_VIDEO_MODEL", "")
@@ -58,6 +60,36 @@ def ricarica_impostazioni() -> None:
 
 ricarica_impostazioni()
 
+CHIAVI_FORNITORI = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
+NOMI_FORNITORI = {"anthropic": "Claude", "openai": "OpenAI"}
+
+
+def fornitore_attivo() -> str | None:
+    """L'AI scelta in Impostazioni, se ha la sua chiave; altrimenti la prima che ne ha una."""
+    if FORNITORE in CHIAVI_FORNITORI and os.getenv(CHIAVI_FORNITORI[FORNITORE]):
+        return FORNITORE
+    return next((f for f, chiave in CHIAVI_FORNITORI.items() if os.getenv(chiave)), None)
+
+
+def elenca_modelli(fornitore: str) -> list[dict]:
+    """I modelli che la chiave può usare, chiesti direttamente al fornitore."""
+    if fornitore == "anthropic":
+        import anthropic
+
+        modelli = anthropic.Anthropic().models.list(limit=100)
+        return [{"id": m.id, "nome": m.display_name or m.id} for m in modelli]
+    if fornitore == "openai":
+        from openai import OpenAI
+
+        # L'elenco OpenAI contiene anche audio, immagini, embedding...: teniamo solo i modelli di testo.
+        utili = re.compile(r"^(gpt-|chatgpt-|o\d)")
+        esclusi = re.compile(r"audio|realtime|tts|transcribe|image|embedding|search|moderation|instruct|codex")
+        modelli = sorted((m for m in OpenAI().models.list() if utili.match(m.id) and not esclusi.search(m.id)),
+                         key=lambda m: m.created, reverse=True)
+        return [{"id": m.id, "nome": m.id} for m in modelli]
+    raise ValueError(f"Fornitore sconosciuto: {fornitore}")
+
+
 TIPI_IMMAGINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
 
 
@@ -65,7 +97,8 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
     """Le immagini servono al controllo qualità (fotogrammi) e agli agenti che guardano i materiali."""
     foto = [(TIPI_IMMAGINE.get(p.suffix.lower(), "image/jpeg"), base64.b64encode(p.read_bytes()).decode()) for p in immagini]
 
-    if os.getenv("ANTHROPIC_API_KEY"):
+    fornitore = fornitore_attivo()
+    if fornitore == "anthropic":
         import anthropic
 
         contenuto = [{"type": "image", "source": {"type": "base64", "media_type": t, "data": f}} for t, f in foto]
@@ -78,7 +111,7 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
         )
         return "".join(b.text for b in risposta.content if b.type == "text")
 
-    if os.getenv("OPENAI_API_KEY"):
+    if fornitore == "openai":
         from openai import OpenAI
 
         contenuto = [{"type": "image_url", "image_url": {"url": f"data:{t};base64,{f}"}} for t, f in foto]
@@ -427,7 +460,8 @@ def higgsfield_configurato() -> bool:
 
 def configurazione() -> dict:
     return {
-        "cervello": "Claude" if os.getenv("ANTHROPIC_API_KEY") else "OpenAI" if os.getenv("OPENAI_API_KEY") else None,
+        "cervello": NOMI_FORNITORI.get(fornitore_attivo()),
+        "fornitore": fornitore_attivo(),
         "higgsfield": higgsfield_configurato(),
         "modello_video": HF_MODELLO_VIDEO,
         "ffmpeg": bool(shutil.which("ffmpeg")),

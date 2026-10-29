@@ -3,3 +3,6 @@
 __pycache__/
 troupe/output/
 output/
+.impeccable/review/
+.impeccable/hook.cache.json
+.impeccable/config.local.json
