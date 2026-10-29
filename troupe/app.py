@@ -306,6 +306,7 @@ class Modifica(BaseModel):
 
 class Prompt(BaseModel):
     prompt: str
+    primo_fotogramma: str | None = None
 
 
 class Rinomina(BaseModel):
@@ -489,6 +490,8 @@ def modifica_prompt(progetto: str, numero: int, corpo: Prompt):
     for i in bibbia["prompt"]["inquadrature"]:
         if i["numero"] == numero:
             i["prompt"] = corpo.prompt
+            if corpo.primo_fotogramma is not None:
+                i["primo_fotogramma"] = corpo.primo_fotogramma
             studio.salva(bibbia, cartella(progetto))
             return i
     raise HTTPException(404, "Inquadratura non trovata.")

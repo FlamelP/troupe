@@ -531,7 +531,8 @@ function passoFilm() {
         ["Presentazione"], ["Festival / cortometraggio"]], "Decide il produttore")}</label>
       <label class="campo">Parole ${scelta("parlato", [["Dialoghi"], ["Voce narrante"], ["Dialoghi e voce narrante"],
         ["Nessuna parola, solo immagini"]], "Decide lo sceneggiatore")}</label>
-      <label class="campo">Lingua dei dialoghi <input name="lingua_dialoghi" value="${esc(i.lingua_dialoghi ?? "")}"></label>
+      <label class="campo">Lingua dei dialoghi ${scelta("lingua_dialoghi", [["italiano", "Italiano"], ["inglese", "Inglese"], ["spagnolo", "Spagnolo"],
+        ["francese", "Francese"], ["tedesco", "Tedesco"], ["portoghese", "Portoghese"], ["giapponese", "Giapponese"]], "Decide il produttore")}</label>
       <div class="campo largo"><label for="campo-stile">Stile visivo</label>
         <input id="campo-stile" name="stile" value="${esc(i.stile ?? "")}" placeholder="Scrivi o scegli qui sotto" autocomplete="off">
         ${suggerimenti("stile", STILI)}</div>
@@ -958,6 +959,8 @@ function inquadratura(i, modo) {
           </dl>
           <label class="campo spazio-sopra">Prompt per ${esc(motoreNome())}
             <textarea id="prompt-${i.numero}">${esc(prompt?.prompt)}</textarea></label>
+          <label class="campo spazio-sopra">Primo fotogramma, usato per la tavola
+            <textarea id="fotogramma-${i.numero}" placeholder="Se resta vuoto, la tavola mostra l'inizio del prompt video">${esc(prompt?.primo_fotogramma)}</textarea></label>
           <div class="riga-prompt"><button class="btn btn-piccolo" data-salva-prompt="${i.numero}">Salva il ritocco</button></div>
         </details>
       </div>
@@ -1137,9 +1140,10 @@ $("#dialogo-genera").addEventListener("close", () => {
 async function salvaPrompt(numero, bottone) {
   await conAttesa(bottone, async () => {
     const prompt = $(`#prompt-${numero}`).value;
-    await api(urlFilm(`/prompt/${numero}`), { method: "PUT", body: { prompt } });
+    const primo_fotogramma = $(`#fotogramma-${numero}`).value;
+    await api(urlFilm(`/prompt/${numero}`), { method: "PUT", body: { prompt, primo_fotogramma } });
     const voce = film.bibbia.prompt.inquadrature.find((i) => i.numero === numero);
-    if (voce) voce.prompt = prompt;
+    if (voce) Object.assign(voce, { prompt, primo_fotogramma });
     avvisa(`Prompt dell'inquadratura ${numero} salvato.`, "info");
   });
 }

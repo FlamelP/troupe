@@ -8,6 +8,7 @@ Uso:
 import argparse
 import base64
 import json
+import math
 import os
 import re
 import shutil
@@ -218,6 +219,9 @@ Formato: {"ambienti": [{"scena": 1, "ambiente_en": ""}],
         "compito": """Dividi il film in inquadrature da 5 a 10 secondi: è il limite dei modelli video.
 La somma delle durate deve rispettare la durata del brief. Una sola azione chiara per inquadratura:
 i modelli video sbagliano quando succedono troppe cose. Indica anche cosa recita il personaggio.
+Le battute devono starci tutte: si parla a circa 2,5 parole al secondo, più un secondo di respiro, quindi
+un'inquadratura con 15 parole dura almeno 7 secondi. Se una battuta non sta nella durata massima del modello,
+dividila tra inquadrature consecutive. Per far stare le battute puoi superare la durata del brief.
 Formato: {"inquadrature": [{"numero": 1, "scena": 1, "durata_secondi": 5, "piano": "",
 "movimento_camera": "", "azione": "", "recitazione": "", "battuta": ""}]}""",
     },
@@ -245,8 +249,12 @@ Ogni prompt è autosufficiente e segue quest'ordine: inquadratura e movimento di
 scheda_visiva_en COMPLETA del casting e il costume_en; azione e recitazione; ambiente_en; luce; ottica,
 look, palette. Massimo ~120 parole. Niente nomi propri dei personaggi (descrivili), niente persone reali,
 marchi, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
-Se c'è una battuta, indica chi parla e cosa dice tra virgolette.
-Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}""",
+Se c'è una battuta, indica chi parla, cosa dice tra virgolette e in che lingua, senza sottotitoli né scritte.
+Per ogni inquadratura scrivi anche "primo_fotogramma", IN INGLESE: il prompt di UNA immagine ferma che è
+esattamente il primo fotogramma della clip (la clip parte da lì). Stessa inquadratura, ottica, luce e look del prompt;
+ogni personaggio in scena con la scheda visiva completa e il costume, nella posizione e nello stato
+di INIZIO azione (chi è in piedi, chi è legato e come, cosa tiene in mano). Niente movimento né cose che succedono dopo.
+Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": ""}]}""",
     },
     {
         "chiave": "continuity",
@@ -255,10 +263,11 @@ Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}"""
         "compito": """Controlla i prompt finali uno dopo l'altro come se fossero già montati: stessi volti,
 stessi costumi, stessi oggetti, luce coerente con l'ora del giorno, raccordi di posizione e di direzione
 dello sguardo tra un'inquadratura e la successiva. Controlla che ogni prompt contenga la scheda visiva
-completa di chi compare e che la somma delle durate rispetti il brief.
+completa di chi compare e che ogni prompt abbia la durata decisa dal regista (può superare il brief per far stare le battute).
 Restituisci i prompt COMPLETI corretti (identici se vanno già bene), sempre IN INGLESE anche se li trovi
 in un'altra lingua, e le note (in italiano) sugli errori trovati.
-Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": ""}]}}""",
+Controlla anche che "primo_fotogramma" mostri l'inizio esatto della clip, con gli stessi personaggi e costumi.
+Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": ""}]}}""",
     },
 ]
 
@@ -361,14 +370,57 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | N
 
     if agente["chiave"] in ("regia", "prompt", "continuity") and (vincoli := vincoli_video()):
         messaggio += f"\n\n{vincoli}"
+    if agente["chiave"] in ("dialoghi", "script_doctor", "prompt", "continuity") and (lingua := lingua_film(bibbia)):
+        messaggio += (f"\n\nLINGUA DEL FILM: {lingua}. Tutto il parlato (battute e voce narrante) è in {lingua} e solo in {lingua}: "
+                      "nessuna parola in altre lingue, nessun sottotitolo.")
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
     sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
     risultato = estrai_json(chiedi_al_modello(sistema, messaggio, immagini))
+    if list(risultato) == [agente["chiave"]] and isinstance(risultato[agente["chiave"]], dict):
+        risultato = risultato[agente["chiave"]]  # a volte il modello incarta la risposta: {"regia": {...}}
     for chiave in agente.get("sostituisce", []):
         if chiave in risultato:
             bibbia[chiave] = risultato.pop(chiave)
     bibbia[agente["chiave"]] = risultato
+    if agente["chiave"] in ("regia", "prompt", "continuity"):
+        allunga_per_le_battute(bibbia)
+
+
+PAROLE_AL_SECONDO = 2.5
+
+
+def lingua_film(bibbia: dict) -> str:
+    return (bibbia.get("impostazioni", {}).get("lingua_dialoghi") or bibbia.get("brief", {}).get("lingua_dialoghi") or "").strip()
+
+
+def secondi_per_battuta(battuta: str) -> int:
+    """Quanto serve per dire una battuta: parole a ritmo di dialogo, più un secondo di respiro."""
+    testo = battuta.split(":", 1)[1] if ":" in battuta[:40] else battuta  # «Iside: ...» → solo la frase
+    parole = len(testo.split())
+    return math.ceil(parole / PAROLE_AL_SECONDO) + 1 if parole else 0
+
+
+def allunga_per_le_battute(bibbia: dict) -> None:
+    """Il regista a volte sbaglia i conti: ogni inquadratura dura almeno quanto le sue battute,
+    arrotondando alla prima durata che il modello video sa fare."""
+    regia = {i["numero"]: i for i in bibbia.get("regia", {}).get("inquadrature", [])}
+    battute = {n: str(i.get("battuta") or "") for n, i in regia.items()}
+    info = info_modello_video()
+    durate = sorted(info["durate"]) if info and info.get("durate") else []
+    for chiave in ("regia", "prompt"):
+        for i in bibbia.get(chiave, {}).get("inquadrature", []):
+            servono = secondi_per_battuta(battute.get(i["numero"], ""))
+            if chiave == "prompt":  # le durate le decide il regista: i prompt non possono accorciarle
+                servono = max(servono, int(regia.get(i["numero"], {}).get("durata_secondi") or 0))
+            attuale = int(i.get("durata_secondi") or 0)
+            if servono <= attuale:
+                continue
+            nuova = next((d for d in durate if d >= servono), durate[-1] if durate else servono)
+            if nuova > attuale:
+                if chiave == "regia":
+                    log(f"   ⏱️  Inquadratura #{i['numero']}: {attuale}s → {nuova}s, per dire tutta la battuta")
+                i["durata_secondi"] = nuova
 
 
 def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, cartella: Path | None = None) -> None:
@@ -561,11 +613,15 @@ def riferimenti_visivi(bibbia: dict, cartella: Path, numero: int | None = None, 
     return [f for f in foto if f][:massimo]
 
 
-def prompt_tavola(prompt: str, formato: str) -> str:
-    """Il prompt di un'inquadratura video, riscritto per una sola immagine di storyboard."""
-    return (f"A single cinematic film still for a storyboard, {formato} frame. Show the key moment of the shot described below "
-            "as one photograph: no collage, no split panels, no character sheet, no text. Reference images, if any, are only "
-            "for the characters' faces, bodies and costumes: never copy their composition, pose or background.\n\nSHOT: " + prompt)
+def prompt_tavola(inquadratura: dict, formato: str) -> str:
+    """La tavola è il primo fotogramma della clip (il video parte da lì): non il momento clou, l'inizio."""
+    regole = (f"A single cinematic film still, {formato} frame: no collage, no split panels, no character sheet, no text, "
+              "no subtitles. Reference images, if any, are only for the characters' faces, bodies and costumes: "
+              "never copy their composition, pose or background.")
+    if inquadratura.get("primo_fotogramma"):
+        return f"{regole}\n\nFRAME: {inquadratura['primo_fotogramma']}"
+    return (f"{regole} Show the very FIRST frame of the shot described below, before any action happens: "
+            f"characters in their starting position and state.\n\nSHOT: {inquadratura['prompt']}")
 
 
 def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
@@ -587,7 +643,7 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
         foto = riferimenti_visivi(bibbia, cartella, i["numero"])
         if foto:
             log(f"   🧑 Foto di riferimento per questa inquadratura: {len(foto)}")
-        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i["prompt"], formato), formato, file, log, foto):
+        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato), formato, file, log, foto):
             log(f"   ✅ {file.name}")
             fatte += 1
         else:
