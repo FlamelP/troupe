@@ -114,6 +114,12 @@ IMPOSTAZIONI = [
     ("Video", "TROUPE_MODELLO_IMMAGINI", "Modello per lo storyboard", False, "Le tavole dello storyboard: costano molto meno dei video."),
     ("Video", "TROUPE_PARTI_DA_STORYBOARD", "Parti dallo storyboard", False,
      "Se il modello lo permette, ogni clip parte dalla sua tavola: i personaggi restano più uguali."),
+    ("Video", "TROUPE_QUALITA_VIDEO", "Qualità delle clip", False,
+     "Per i modelli che la offrono (Kling): pro e 4k si vedono meglio, ma Higgsfield li dà solo coi piani Pro e Ultimate. "
+     "Se il tuo piano non li ha, Troupe gira in qualità base."),
+    ("Video", "TROUPE_AUDIO", "Audio", False,
+     "A parte: clip mute, voci ElevenLabs e suoni d'ambiente generati da soli e mixati al montaggio. "
+     "Dal modello video: voci e suoni li inventa il modello insieme al video."),
     ("Budget", "TROUPE_BUDGET_MENSILE", "Budget mensile per gli agenti", False,
      "Quanto vuoi spendere al mese in token di Claude o OpenAI. La percentuale in alto si calcola su questo."),
     ("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare."),
@@ -125,6 +131,8 @@ SCELTE = {
     "TROUPE_PROVIDER": ("", *studio.CHIAVI_FORNITORI),
     "TROUPE_MOTORE_VIDEO": tuple(MOTORI),
     "TROUPE_PARTI_DA_STORYBOARD": ("si", "no"),
+    "TROUPE_QUALITA_VIDEO": ("std", "pro", "4k"),
+    "TROUPE_AUDIO": ("a-parte", "modello"),
     "TROUPE_RITENTATIVI": ("0", "1", "2", "3"),
     "TROUPE_BUDGET_MENSILE": ("", "5", "10", "20", "50", "100", "200", "500"),
 }
@@ -378,7 +386,8 @@ def dettaglio_progetto(progetto: str):
         "id": progetto,
         "bibbia": bibbia,
         "materiali": materiali,
-        "file": sorted(f.name for f in c.iterdir() if f.suffix in (".mp4", ".jpg", ".md")),
+        "file": sorted(f.name for f in c.iterdir() if f.suffix in (".mp4", ".jpg", ".md", ".mp3")),
+        "superati": studio.superati(bibbia, c),
         "controllo_qualita": json.loads(qc.read_text()) if qc.exists() else [],
         "budget": studio.stima_budget(bibbia),
         "lavoro": occupati.get(progetto),
@@ -573,6 +582,44 @@ def storyboard(progetto: str, corpo: Scelta = Scelta()):
     bibbia, c = carica(progetto), cartella(progetto)
     return avvia_lavoro("storyboard", progetto, lambda lavoro: lavoro.update(richiesti=len(studio.scelte(bibbia, corpo.numeri)),
                                                          fatti=studio.genera_storyboard(bibbia, c, corpo.numeri)))
+
+
+class Voce(BaseModel):
+    personaggio: str
+    voce: str
+
+
+@app.get("/api/voci")
+def voci():
+    try:
+        return {"voci": studio.motore().voci()}
+    except Exception as e:
+        raise HTTPException(502, f"Non riesco a leggere le voci: {e}")
+
+
+@app.put("/api/progetti/{progetto}/voci")
+def scegli_voce(progetto: str, corpo: Voce):
+    """La voce di un personaggio. Le battute già fatte con la voce vecchia si rifanno con «Rifai l'audio»."""
+    libero(progetto)
+    bibbia, c = carica(progetto), cartella(progetto)
+    bibbia.setdefault("voci", {})[corpo.personaggio] = corpo.voce
+    studio.salva(bibbia, c)
+    return dettaglio_progetto(progetto)
+
+
+@app.post("/api/progetti/{progetto}/audio")
+def rifai_audio(progetto: str, corpo: Scelta = Scelta()):
+    """Rifà voci e suoni (costano pochissimo) e rimonta il film, senza rigirare le clip."""
+    if not studio.audio_a_parte():
+        raise HTTPException(400, "L'audio a parte è spento, oppure il motore video non sa fare voci e suoni.")
+    bibbia, c = carica(progetto), cartella(progetto)
+
+    def lavoro_audio(lavoro):
+        lavoro.update(richiesti=len(studio.scelte(bibbia, corpo.numeri)), fatti=studio.genera_audio(bibbia, c, corpo.numeri))
+        tutte = [c / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
+        studio.monta([f for f in tutte if f.exists()], c)
+
+    return avvia_lavoro("audio", progetto, lavoro_audio)
 
 
 @app.post("/api/progetti/{progetto}/genera")

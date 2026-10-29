@@ -54,7 +54,7 @@ def log(messaggio: str) -> None:
 def ricarica_impostazioni() -> None:
     """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
     global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, MOTORE_VIDEO, MODELLO_VIDEO, MODELLO_IMMAGINI, PARTI_DA_STORYBOARD
-    global CREDITI_PER_SECONDO, RITENTATIVI
+    global CREDITI_PER_SECONDO, RITENTATIVI, AUDIO_A_PARTE, QUALITA_VIDEO
     # "anthropic" o "openai"; vuoto = la prima che ha una chiave
     FORNITORE = (os.getenv("TROUPE_PROVIDER") or "").strip().lower()
     CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
@@ -67,6 +67,9 @@ def ricarica_impostazioni() -> None:
     PARTI_DA_STORYBOARD = (os.getenv("TROUPE_PARTI_DA_STORYBOARD") or "si") == "si"
     CREDITI_PER_SECONDO = float(os.getenv("TROUPE_CREDITI_PER_SECONDO") or os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO") or 0)
     RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI") or 1)
+    # "a-parte": clip mute, voci e suoni generati da soli e mixati al montaggio; "modello": l'audio del modello video
+    AUDIO_A_PARTE = (os.getenv("TROUPE_AUDIO") or "a-parte") == "a-parte"
+    QUALITA_VIDEO = os.getenv("TROUPE_QUALITA_VIDEO") or "pro"
 
 
 ricarica_impostazioni()
@@ -219,6 +222,8 @@ Formato: {"ambienti": [{"scena": 1, "ambiente_en": ""}],
         "compito": """Dividi il film in inquadrature da 5 a 10 secondi: è il limite dei modelli video.
 La somma delle durate deve rispettare la durata del brief. Una sola azione chiara per inquadratura:
 i modelli video sbagliano quando succedono troppe cose. Indica anche cosa recita il personaggio.
+Un solo ambiente e un movimento di camera semplice e fisicamente possibile per inquadratura: niente passaggi
+attraverso oblò, serrature o muri, niente cambi di luogo dentro la stessa clip (se servono, sono due inquadrature).
 Le battute devono starci tutte: si parla a circa 2,5 parole al secondo, più un secondo di respiro, quindi
 un'inquadratura con 15 parole dura almeno 7 secondi. Se una battuta non sta nella durata massima del modello,
 dividila tra inquadrature consecutive. Per far stare le battute puoi superare la durata del brief.
@@ -245,16 +250,23 @@ Formato: {"schema_generale": "", "inquadrature": [{"numero": 1, "luce": ""}]}"""
         "nome": "Prompt engineer",
         "vede": ["personaggio", "prodotto"],
         "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per il modello video.
-Ogni prompt è autosufficiente e segue quest'ordine: inquadratura e movimento di camera; soggetto con la
-scheda_visiva_en COMPLETA del casting e il costume_en; azione e recitazione; ambiente_en; luce; ottica,
-look, palette. Massimo ~120 parole. Niente nomi propri dei personaggi (descrivili), niente persone reali,
-marchi, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
-Se c'è una battuta, indica chi parla, cosa dice tra virgolette e in che lingua, senza sottotitoli né scritte.
+La clip parte dalla tavola (il primo fotogramma), che fissa già volti, costumi, luogo e luce: il prompt video
+racconta solo cosa SUCCEDE, in quest'ordine: azione e recitazione; battuta; audio; movimento di camera.
+Chiama i personaggi con una descrizione breve e riconoscibile (es. "the golden-scaled dragon warrior"), mai coi nomi.
+Massimo ~90 parole, MAI oltre 1200 caratteri: i modelli tagliano i prompt lunghi e perdono la fine.
+L'audio va sempre scritto. Con una battuta: "Only <chi> speaks, in <lingua>, slowly and clearly: «...». No other voices."
+Senza battute: "No dialogue, no voices, no singing: only ambient sound (...)". Niente musica, salvo richiesta del cliente.
+Raccordi: se l'inquadratura dopo è nella stessa scena, questa clip finisce esattamente sul primo_fotogramma della
+successiva (stesse posizioni, stessa luce, stesso stile): scrivi l'azione in modo che ci arrivi.
+Descrivi in positivo: i modelli ignorano i "no" sugli oggetti (invece di "no mast", scrivi cosa c'è al suo posto).
+Niente persone reali, marchi, scritte, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
 Per ogni inquadratura scrivi anche "primo_fotogramma", IN INGLESE: il prompt di UNA immagine ferma che è
 esattamente il primo fotogramma della clip (la clip parte da lì). Stessa inquadratura, ottica, luce e look del prompt;
-ogni personaggio in scena con la scheda visiva completa e il costume, nella posizione e nello stato
+qui sì ogni personaggio in scena con la scheda visiva completa e il costume, nella posizione e nello stato
 di INIZIO azione (chi è in piedi, chi è legato e come, cosa tiene in mano). Niente movimento né cose che succedono dopo.
-Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": ""}]}""",
+Scrivi anche "suono", IN INGLESE: solo ambiente ed effetti dell'inquadratura per un generatore di suoni
+(es. "wind over clouds, creaking ship timbers, soft magical hum"), senza voci, parole né musica.
+Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "suono": ""}]}""",
     },
     {
         "chiave": "continuity",
@@ -266,8 +278,9 @@ dello sguardo tra un'inquadratura e la successiva. Controlla che ogni prompt con
 completa di chi compare e che ogni prompt abbia la durata decisa dal regista (può superare il brief per far stare le battute).
 Restituisci i prompt COMPLETI corretti (identici se vanno già bene), sempre IN INGLESE anche se li trovi
 in un'altra lingua, e le note (in italiano) sugli errori trovati.
-Controlla anche che "primo_fotogramma" mostri l'inizio esatto della clip, con gli stessi personaggi e costumi.
-Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": ""}]}}""",
+Controlla anche che "primo_fotogramma" mostri l'inizio esatto della clip, con gli stessi personaggi e costumi,
+e che ogni prompt video resti sotto i 1200 caratteri, con battuta e audio scritti come chiede il prompt engineer.
+Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "suono": ""}]}}""",
     },
 ]
 
@@ -581,6 +594,7 @@ def configurazione() -> dict:
         "motore_nome": motore().nome,
         "video_collegato": video_collegato(),
         "motore_manuale": motore().manuale,
+        "audio_a_parte": audio_a_parte(),
         "modello_video": MODELLO_VIDEO,
         "modello_immagini": MODELLO_IMMAGINI,
         "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -613,11 +627,15 @@ def riferimenti_visivi(bibbia: dict, cartella: Path, numero: int | None = None, 
     return [f for f in foto if f][:massimo]
 
 
-def prompt_tavola(inquadratura: dict, formato: str) -> str:
+def prompt_tavola(inquadratura: dict, formato: str, con_stile: bool = False) -> str:
     """La tavola è il primo fotogramma della clip (il video parte da lì): non il momento clou, l'inizio."""
     regole = (f"A single cinematic film still, {formato} frame: no collage, no split panels, no character sheet, no text, "
-              "no subtitles. Reference images, if any, are only for the characters' faces, bodies and costumes: "
+              "no subtitles, no lettering, no names painted on objects, no signs. Reference images, if any, are only for the characters' faces, bodies and costumes: "
               "never copy their composition, pose or background.")
+    if con_stile:
+        regole += (" Exception: the LAST reference image is a frame from this same film. Match exactly its rendering style, "
+                   "level of realism, color palette, textures and lighting quality, so the two frames look shot by the same camera; "
+                   "do not copy its content or composition.")
     if inquadratura.get("primo_fotogramma"):
         return f"{regole}\n\nFRAME: {inquadratura['primo_fotogramma']}"
     return (f"{regole} Show the very FIRST frame of the shot described below, before any action happens: "
@@ -627,6 +645,19 @@ def prompt_tavola(inquadratura: dict, formato: str) -> str:
 def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
     """Tutte le inquadrature, oppure solo quelle indicate (per rifarne una sola)."""
     return [i for i in bibbia["prompt"]["inquadrature"] if not numeri or i["numero"] in numeri]
+
+
+def tavola_di_stile(bibbia: dict, cartella: Path, numero: int, foto: int) -> Path | None:
+    """La prima tavola già fatta (e aggiornata) fissa il look per tutte le altre: un film, non quattro."""
+    info = motore().modello(MODELLO_IMMAGINI) if MODELLO_IMMAGINI else None
+    if not info or not info.get("riferimenti") or (info.get("max_riferimenti") is not None and foto + 1 > info["max_riferimenti"]):
+        return None
+    vecchie = superati(bibbia, cartella)
+    for i in bibbia["prompt"]["inquadrature"]:
+        file = cartella / f"storyboard_{i['numero']:02d}.jpg"
+        if i["numero"] != numero and file.exists() and file.name not in vecchie:
+            return file
+    return None
 
 
 def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
@@ -643,7 +674,11 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
         foto = riferimenti_visivi(bibbia, cartella, i["numero"])
         if foto:
             log(f"   🧑 Foto di riferimento per questa inquadratura: {len(foto)}")
-        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato), formato, file, log, foto):
+        stile = tavola_di_stile(bibbia, cartella, i["numero"], len(foto))
+        if stile:
+            log(f"   🎨 Stile preso dalla tavola {stile.name}")
+            foto = [*foto, stile]
+        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato, bool(stile)), formato, file, log, foto):
             log(f"   ✅ {file.name}")
             fatte += 1
         else:
@@ -691,12 +726,173 @@ def estrai_fotogrammi(clip: Path, cartella: Path) -> list[Path]:
     return sorted(cartella.glob("f_*.jpg"))
 
 
+LIMITE_PROMPT = 1500  # Kling taglia oltre i 2500 caratteri: teniamo margine
+
+
+# ---------------------------------------------------------------------------
+# Audio a parte: voci e suoni generati da soli, mixati al montaggio
+# ---------------------------------------------------------------------------
+
+
+def audio_a_parte() -> bool:
+    return AUDIO_A_PARTE and motore().audio
+
+
+NARRATORE = "Voce narrante"
+
+
+def battuta_di(inquadratura_regia: dict) -> tuple[str, str] | None:
+    """«Iside: «Ottimo...»» → ("Iside", "Ottimo..."). Senza nome davanti è la voce narrante."""
+    battuta = str(inquadratura_regia.get("battuta") or "").strip()
+    if not battuta:
+        return None
+    chi, _, testo = battuta.partition(":") if ":" in battuta[:40] else ("", "", battuta)
+    testo = testo.strip().strip("«»\"“”' ").strip()
+    return (chi.strip() or NARRATORE, testo) if testo else None
+
+
+def personaggi_che_parlano(bibbia: dict) -> list[str]:
+    nomi = [p["nome"] for p in bibbia.get("casting", {}).get("personaggi", [])]
+    chi = {b[0] for i in bibbia.get("regia", {}).get("inquadrature", []) if (b := battuta_di(i))}
+    return [*nomi, *([NARRATORE] if NARRATORE in chi else [])]
+
+
+def voce_di(bibbia: dict, chi: str) -> str | None:
+    """La voce del personaggio: per nome intero o per il primo nome («Fèixū (Fei)» risponde anche a «Fèixū»)."""
+    voci = bibbia.get("voci", {})
+    primo = lambda n: re.split(r"[\s,(]", n.strip())[0].lower()
+    return voci.get(chi) or next((v for n, v in voci.items() if primo(n) == primo(chi)), None)
+
+
+def assegna_voci(bibbia: dict) -> None:
+    """Il casting delle voci: ogni personaggio che parla ha una voce fissa per tutto il film. Le scelte del cliente restano."""
+    mancanti = [n for n in personaggi_che_parlano(bibbia) if not voce_di(bibbia, n)]
+    if not mancanti:
+        return
+    voci = motore().voci()
+    if not voci:
+        return
+    schede = {p["nome"]: p.get("scheda_visiva_en", "") for p in bibbia.get("casting", {}).get("personaggi", [])}
+    sistema = ("Sei il casting delle voci. Per ogni personaggio scegli dall'elenco la voce più adatta per sesso, età e carattere "
+               "(i nomi delle voci aiutano a capire se sono maschili o femminili). Personaggi diversi, voci diverse. "
+               'Rispondi SOLO con JSON: {"voci": {"<personaggio>": "<id della voce>"}}')
+    messaggio = (f"PERSONAGGI:\n{json.dumps({n: schede.get(n, 'narratore del film') for n in mancanti}, ensure_ascii=False)}\n\n"
+                 f"VOCI DISPONIBILI:\n{json.dumps([{'id': v['id'], 'nome': v['nome']} for v in voci], ensure_ascii=False)}")
+    scelte = estrai_json(chiedi_al_modello(sistema, messaggio)).get("voci", {})
+    valide = {v["id"] for v in voci}
+    for nome in mancanti:
+        if scelte.get(nome) in valide:
+            bibbia.setdefault("voci", {})[nome] = scelte[nome]
+            log(f"🎙️  Voce di {nome}: {next(v['nome'] for v in voci if v['id'] == scelte[nome])}")
+
+
+def suono_di(inquadratura: dict) -> str:
+    """Cosa si sente, senza voci: dal prompt engineer, oppure dalla parte «Audio:» del prompt."""
+    if inquadratura.get("suono"):
+        return inquadratura["suono"]
+    audio = inquadratura.get("prompt", "").split("Audio:", 1)[-1] if "Audio:" in inquadratura.get("prompt", "") else ""
+    frasi = [f for f in re.split(r"[.;]", audio) if f.strip() and not re.search(r"speak|voice|dialogue|music|subtitle|«", f, re.I)]
+    return ", ".join(f.strip() for f in frasi) or "subtle room tone and ambient sound"
+
+
+def genera_audio(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
+    """Voce (se c'è una battuta) e suoni d'ambiente per ogni inquadratura. Restituisce quante inquadrature hanno tutto."""
+    assegna_voci(bibbia)
+    salva(bibbia, cartella)
+    regia = {i["numero"]: i for i in bibbia.get("regia", {}).get("inquadrature", [])}
+    fatti = 0
+    for i in scelte(bibbia, numeri):
+        n = i["numero"]
+        log(f"🔊 Audio #{n}...")
+        completa = motore().genera_suono(suono_di(i), float(i["durata_secondi"]), cartella / f"suono_{n:02d}.mp3", log)
+        if (battuta := battuta_di(regia.get(n, {}))):
+            chi, testo = battuta
+            voce = voce_di(bibbia, chi)
+            if not voce:
+                log(f"   ⚠️  {chi} non ha una voce: scegline una nel cast")
+                completa = False
+            else:
+                log(f"   🎙️  {chi}: «{testo}»")
+                completa &= motore().genera_voce(testo, voce, cartella / f"voce_{n:02d}.mp3", log)
+        if completa:
+            log(f"   ✅ audio #{n}")
+            fatti += 1
+        else:
+            log(f"   ❌ Audio #{n} non arrivato")
+    return fatti
+
+
+def durata_file(file: Path) -> float:
+    uscita = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(file)],
+                            capture_output=True, text=True).stdout.strip()
+    return float(uscita or 0)
+
+
+def ha_audio(file: Path) -> bool:
+    uscita = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0",
+                             str(file)], capture_output=True, text=True).stdout
+    return bool(uscita.strip())
+
+
+def mixa(clip: Path, uscita: Path) -> None:
+    """La clip con il suo audio finale: suoni d'ambiente sotto, voce sopra. Senza file a parte resta l'audio del modello."""
+    n = clip.stem.split("_")[-1]
+    suono, voce = clip.with_name(f"suono_{n}.mp3"), clip.with_name(f"voce_{n}.mp3")
+    durata = durata_file(clip)
+    ingressi, rami = ["-i", str(clip)], []
+    if suono.exists():
+        ingressi += ["-i", str(suono)]
+        # i generatori danno volumi molto diversi: ambiente sempre allo stesso livello, sotto la voce
+        rami.append(f"[{len(ingressi) // 2 - 1}:a]loudnorm=I=-27:TP=-3,aresample=48000[s]")
+    if voce.exists():
+        ingressi += ["-i", str(voce)]
+        # la battuta parte dopo mezzo secondo, o prima se no non ci sta
+        attacco = max(0.0, min(0.5, durata - durata_file(voce) - 0.2))
+        rami.append(f"[{len(ingressi) // 2 - 1}:a]loudnorm=I=-16:TP=-1.5,aresample=48000,adelay={int(attacco * 1000)}:all=1[v]")
+    if not rami and ha_audio(clip):
+        rami.append("[0:a]anull[m]")
+    etichette = "".join(f"[{r[-2]}]" for r in rami)
+    if rami:
+        grafo = ";".join(rami) + f";{etichette}amix=inputs={len(rami)}:normalize=0,apad,atrim=0:{durata:.3f}[a]"
+        mappa = ["-filter_complex", grafo, "-map", "0:v", "-map", "[a]"]
+    else:  # muta e senza suoni: una traccia di silenzio, se no il montaggio non unisce le clip
+        ingressi += ["-f", "lavfi", "-t", f"{durata:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        mappa = ["-map", "0:v", "-map", "1:a"]
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *ingressi, *mappa, "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-r", "24", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", f"{durata:.3f}", str(uscita)], check=True)
+
+
+def tavola_dopo(bibbia: dict, cartella: Path, inquadratura: dict) -> Path | None:
+    """Se l'inquadratura dopo è nella stessa scena, la clip finisce sulla sua tavola: niente salti tra una e l'altra."""
+    regia = {i["numero"]: i for i in bibbia.get("regia", {}).get("inquadrature", [])}
+    dopo, adesso = regia.get(inquadratura["numero"] + 1), regia.get(inquadratura["numero"])
+    file = cartella / f"storyboard_{inquadratura['numero'] + 1:02d}.jpg"
+    if not (PARTI_DA_STORYBOARD and dopo and adesso and dopo.get("scena") == adesso.get("scena") and file.exists()):
+        return None
+    return None if file.name in superati(bibbia, cartella) else file
+
+
+def accorcia_prompt(prompt: str, da_tavola: bool) -> str:
+    """Un prompt troppo lungo viene tagliato dal modello video, e la fine (battuta, audio) si perde."""
+    if len(prompt) <= LIMITE_PROMPT:
+        return prompt
+    log(f"   ✂️  Prompt di {len(prompt)} caratteri: lo accorcio, se no il modello ne taglia la fine")
+    aspetto = ("La clip parte da un'immagine che mostra già aspetto dei personaggi, costumi e luogo: togli quelle descrizioni"
+               if da_tavola else "Riassumi l'aspetto di personaggi e luogo in poche parole")
+    sistema = (f"Riduci questo prompt video sotto i {LIMITE_PROMPT - 300} caratteri, in inglese. {aspetto} e tieni intere azione, "
+               "recitazione, battuta tra virgolette con la lingua, audio e movimento di camera. Niente nomi propri. "
+               'Rispondi SOLO con JSON: {"prompt": ""}')
+    corto = str(estrai_json(chiedi_al_modello(sistema, prompt)).get("prompt") or "")
+    return corto if 0 < len(corto) <= LIMITE_PROMPT else prompt[:LIMITE_PROMPT]
+
+
 def controllo_qualita(clip: Path, inquadratura: dict, bibbia: dict) -> dict:
     """Guarda alcuni fotogrammi della clip e dice se è da rifare, proponendo un prompt corretto."""
     sistema = """Sei il controllo qualità di una troupe che genera video con AI. Ricevi alcuni fotogrammi di una
-clip, il prompt usato e le schede dei personaggi. Boccia la clip solo per difetti seri: volti o corpi deformati,
+clip, il prompt usato e le schede dei personaggi. Giudica SOLO quello che chiede il prompt di questa inquadratura:
+i personaggi che non vi compaiono non devono esserci. Boccia la clip solo per difetti seri: volti o corpi deformati,
 mani sbagliate, personaggio diverso dalla scheda, azione non rispettata, testo illeggibile o artefatti evidenti.
-Se la bocci, riscrivi il prompt (in inglese) per evitare il problema.
+Se la bocci, riscrivi il prompt (in inglese, sotto i 1200 caratteri, senza nomi propri) per evitare il problema.
 Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
     messaggio = (f"PROMPT USATO:\n{inquadratura['prompt']}\n\nSCHEDE PERSONAGGI:\n"
                  + json.dumps(bibbia["casting"]["personaggi"], ensure_ascii=False, indent=2))
@@ -710,7 +906,7 @@ Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
 def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
     """Gira le clip; restituisce quante sono arrivate davvero."""
     inquadrature = scelte(bibbia, numeri)
-    girate = 0
+    girate, riuscite = 0, []
     formato = bibbia["brief"].get("formato", "16:9")
 
     qc_attivo = bool(shutil.which("ffmpeg"))
@@ -722,18 +918,20 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
     precedente = json.loads(file_qc.read_text()) if file_qc.exists() else []
     rapporto = [r for r in precedente if r["inquadratura"] not in rifatte]
     for i in inquadrature:
-        prompt = i["prompt"]
         file = cartella / f"clip_{i['numero']:02d}.mp4"
         tavola = cartella / f"storyboard_{i['numero']:02d}.jpg"
+        prompt = accorcia_prompt(i["prompt"], PARTI_DA_STORYBOARD and tavola.exists())
         for tentativo in range(1 + RITENTATIVI):
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             partenza = tavola if PARTI_DA_STORYBOARD and tavola.exists() else None
             if not motore().genera_video(MODELLO_VIDEO, prompt, formato, int(i["durata_secondi"]), file, partenza, log,
-                                         riferimenti_visivi(bibbia, cartella, i["numero"])):
+                                         riferimenti_visivi(bibbia, cartella, i["numero"]), tavola_dopo(bibbia, cartella, i),
+                                         muto=audio_a_parte(), qualita=QUALITA_VIDEO):
                 log(f"   ❌ Clip #{i['numero']} non arrivata")
                 break
             log(f"   ✅ {file.name}")
             girate += tentativo == 0
+            riuscite.append(i["numero"])
             if not qc_attivo:
                 break
             log("   🔍 Controllo qualità...")
@@ -747,6 +945,8 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
 
     if rapporto:
         file_qc.write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
+    if audio_a_parte() and riuscite:
+        genera_audio(bibbia, cartella, sorted(set(riuscite)))
     # Si rimonta sempre tutto il film, anche quando si è rifatta una sola inquadratura.
     tutte = [cartella / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
     monta([c for c in tutte if c.exists()], cartella)
@@ -766,12 +966,18 @@ def monta(clip: list[Path], cartella: Path) -> None:
     if not shutil.which("ffmpeg"):
         log("ℹ️  Installa ffmpeg (brew install ffmpeg) per unire le clip in automatico.")
         return
-    lista = cartella / "clip.txt"
-    lista.write_text("".join(f"file '{c.name}'\n" for c in clip))
     finale = cartella / "film.mp4"
-    # Ricodifica: clip di modelli diversi possono avere codec/fps differenti.
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
-                    "-c:v", "libx264", "-c:a", "aac", str(finale)], check=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        # Ogni clip col suo audio finale e tutte con gli stessi codec: poi si uniscono.
+        pezzi = []
+        for c in clip:
+            pezzo = Path(tmp) / c.name
+            mixa(c, pezzo)
+            pezzi.append(pezzo)
+        lista = Path(tmp) / "clip.txt"
+        lista.write_text("".join(f"file '{p}'\n" for p in pezzi))
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+                        "-c", "copy", "-movflags", "+faststart", str(finale)], check=True)
     log(f"🎞️  Film montato: {finale}")
 
 
@@ -806,8 +1012,33 @@ def primo_mancante(bibbia: dict) -> int | None:
     return next((n for n, a in enumerate(AGENTI) if a["chiave"] not in bibbia), None)
 
 
+def segna_aggiornati(bibbia: dict, cartella: Path) -> None:
+    """Ricorda quando è cambiato il prompt di ogni inquadratura: tavole e clip fatte prima sono superate."""
+    file = cartella / "bibbia.json"
+    vecchie = {i["numero"]: i for i in json.loads(file.read_text()).get("prompt", {}).get("inquadrature", [])} if file.exists() else {}
+    impronta = lambda i: (i.get("prompt"), i.get("primo_fotogramma"), i.get("durata_secondi"))
+    for i in bibbia.get("prompt", {}).get("inquadrature", []):
+        prima = vecchie.get(i["numero"])
+        if prima and impronta(prima) != impronta(i):
+            i["aggiornato"] = time.time()
+        elif prima and "aggiornato" in prima and "aggiornato" not in i:
+            i["aggiornato"] = prima["aggiornato"]  # gli agenti riscrivono le inquadrature e non sanno di questo campo
+
+
+def superati(bibbia: dict, cartella: Path) -> list[str]:
+    """Tavole e clip più vecchie dell'ultimo cambio del loro prompt."""
+    vecchi = []
+    for i in bibbia.get("prompt", {}).get("inquadrature", []):
+        for nome in (f"storyboard_{i['numero']:02d}.jpg", f"clip_{i['numero']:02d}.mp4"):
+            f = cartella / nome
+            if i.get("aggiornato") and f.exists() and f.stat().st_mtime < i["aggiornato"]:
+                vecchi.append(nome)
+    return vecchi
+
+
 def salva(bibbia: dict, cartella: Path) -> None:
     cartella.mkdir(parents=True, exist_ok=True)
+    segna_aggiornati(bibbia, cartella)
     (cartella / "bibbia.json").write_text(json.dumps(bibbia, ensure_ascii=False, indent=2))
     if primo_mancante(bibbia) is None:
         (cartella / "script.md").write_text(script_markdown(bibbia))

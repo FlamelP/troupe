@@ -81,6 +81,16 @@ class Motore:
     # (variabile d'ambiente, etichetta, aiuto)
     chiavi: list[tuple[str, str, str]] = []
     manuale = False  # True: le clip le genera l'utente e le ricarica in Troupe
+    audio = False  # True: sa fare anche voci e suoni, per l'audio a parte
+
+    def voci(self) -> list[dict]:
+        return []
+
+    def genera_voce(self, testo: str, voce: str, file: Path, log=print) -> bool:
+        return False
+
+    def genera_suono(self, prompt: str, durata: float, file: Path, log=print) -> bool:
+        return False
 
     def configurato(self) -> bool:
         return all(os.getenv(variabile) for variabile, *_ in self.chiavi)
@@ -106,8 +116,11 @@ class Motore:
         return next((m for m in catalogo["video"] + catalogo["immagini"] if m["id"] == id_modello), None)
 
     def genera_video(self, id_modello: str, prompt: str, formato: str, durata: int, file: Path,
-                     immagine: Path | None = None, log=print, riferimenti: list[Path] = ()) -> bool:
-        """`immagine`: la tavola come primo fotogramma; `riferimenti`: foto di personaggi e prodotto."""
+                     immagine: Path | None = None, log=print, riferimenti: list[Path] = (), fine: Path | None = None,
+                     muto: bool = False, qualita: str = "") -> bool:
+        """`immagine`: la tavola come primo fotogramma; `fine`: l'ultimo fotogramma (la tavola dopo);
+        `riferimenti`: foto di personaggi e prodotto; `muto`: senza audio (lo facciamo a parte);
+        `qualita`: std, pro o 4k, per i modelli che la offrono."""
         raise NotImplementedError
 
     def genera_immagine(self, id_modello: str, prompt: str, formato: str, file: Path, log=print,
@@ -256,7 +269,8 @@ class Higgsfield(Motore):
         if durata and info["durate"]:
             argomenti["duration"] = piu_vicino(durata, info["durate"])
 
-    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
+                     muto=False, qualita="") -> bool:
         info = self.modello(id_modello)
         endpoint, argomenti = id_modello, {"prompt": prompt}
         if immagine and info and info["da_immagine"]:
@@ -280,6 +294,7 @@ class Higgsfield(Motore):
 
 
 class HiggsfieldAbbonamento(Motore):
+    audio = True
     id = "higgsfield-abbonamento"
     nome = "Higgsfield · abbonamento"
     descrizione = "Con il tuo account e i crediti del piano, tramite il programma ufficiale di Higgsfield."
@@ -356,6 +371,9 @@ class HiggsfieldAbbonamento(Motore):
                         "formati": [f for f in parametri.get("aspect_ratio", {}).get("enum") or [] if re.match(r"^\d+:\d+$", f)],
                         "da_immagine": modello["job_type"] if "start_image" in parametri else None,
                         "campo_immagine": "start_image" if "start_image" in parametri else None,
+                        "fine": "end_image" in parametri,  # sa anche finire su un'immagine data
+                        # come si spegne il suono del modello, quando l'audio lo facciamo a parte
+                        "suono": next((n for n in ("sound", "generate_audio") if n in parametri), None),
                         "riferimenti": "image_references" in parametri,
                         "modi": parametri.get("mode", {}).get("enum") or [],
                         **limiti_riferimenti(modello.get("rules", [])),
@@ -424,6 +442,7 @@ class HiggsfieldAbbonamento(Motore):
             log("   ⚠️  Troppo tempo d'attesa: il lavoro continua su Higgsfield, lo trovi tra le tue generazioni")
             return False
         except RuntimeError as e:
+            self._ultimo_errore = str(e)
             # con --wait un lavoro bloccato dai filtri finisce qui: il motivo è nel messaggio
             spiegazione = next((testo for stato, testo in self.SPIEGAZIONI.items() if stato in str(e).lower()), "")
             log(f"   ⚠️  Higgsfield ha rifiutato la richiesta: {e}. {spiegazione}".rstrip())
@@ -440,7 +459,8 @@ class HiggsfieldAbbonamento(Motore):
         risposta_file.write_text(json.dumps(risposta, indent=2, default=str))
         return False
 
-    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
+                     muto=False, qualita="") -> bool:
         info = self.modello(id_modello)
         argomenti = ["--prompt", prompt, *self._parametri(info, formato, durata, log)]
         partenza = immagine if immagine and (not info or info["da_immagine"]) else None
@@ -448,13 +468,52 @@ class HiggsfieldAbbonamento(Motore):
         if partenza:
             log("   🖼️  Parto dallo storyboard come primo fotogramma")
             argomenti += ["--start-image", str(partenza)]
+            if fine and info and info.get("fine"):
+                log("   🔗 Finisco sulla tavola dell'inquadratura dopo, così le clip si legano")
+                argomenti += ["--end-image", str(fine)]
         if foto:
             log(f"   🧑 Passo {len(foto)} foto di riferimento dei personaggi")
             for f in foto:
                 argomenti += ["--image-references", str(f)]
         if info and info.get("modi") and (modo := scegli_modo(info["modi"], bool(partenza), bool(foto))):
             argomenti += ["--mode", modo]
-        return self._genera(id_modello, argomenti, file, log, attesa_max=20 * 60)
+        elif info and qualita and qualita in info.get("modi", []) and qualita not in self._qualita_negate:
+            argomenti += ["--mode", qualita]  # Kling: std, pro, 4k
+        if muto and info and info.get("suono"):
+            argomenti += [f"--{info['suono']}", "off" if info["suono"] == "sound" else "false"]
+        self._ultimo_errore = ""
+        if self._genera(id_modello, argomenti, file, log, attesa_max=20 * 60):
+            return True
+        # pro e 4k sono solo nei piani più alti: ripieghiamo sulla qualità base e non ci riproviamo
+        if "--mode" in argomenti and "plan required" in self._ultimo_errore.lower():
+            HiggsfieldAbbonamento._qualita_negate.add(qualita)
+            log(f"   ↩️  La qualità {qualita} non è nel tuo piano Higgsfield: giro in qualità base")
+            indice = argomenti.index("--mode")
+            return self._genera(id_modello, argomenti[:indice] + argomenti[indice + 2:], file, log, attesa_max=20 * 60)
+        return False
+
+    # --- Audio a parte: voci di ElevenLabs e suoni d'ambiente di Mirelo, dentro l'abbonamento ---
+    MODELLO_VOCE = "elevenlabs_v4"
+    MODELLO_SUONO = "mirelo_text_to_audio"
+    _voci: list[dict] | None = None
+    _qualita_negate: set[str] = set()
+    _ultimo_errore = ""
+
+    def voci(self) -> list[dict]:
+        if HiggsfieldAbbonamento._voci is None:
+            risposta = self._esegui("voices", "list", attesa=60)
+            elenco = risposta if isinstance(risposta, list) else next((v for v in risposta.values() if isinstance(v, list)), [])
+            HiggsfieldAbbonamento._voci = [{"id": v["id"], "nome": v["name"], "tipo": v.get("voice_type", "preset")}
+                                           for v in elenco if v.get("status", "completed") == "completed"]
+        return HiggsfieldAbbonamento._voci
+
+    def genera_voce(self, testo, voce, file, log=print) -> bool:
+        tipo = next((v["tipo"] for v in self.voci() if v["id"] == voce), "preset")
+        dialogo = json.dumps([{"text": testo, "voice_type": tipo, "voice_id": voce}], ensure_ascii=False)
+        return self._genera(self.MODELLO_VOCE, ["--dialogue", dialogo], file, log, attesa_max=3 * 60)
+
+    def genera_suono(self, prompt, durata, file, log=print) -> bool:
+        return self._genera(self.MODELLO_SUONO, ["--prompt", prompt, "--duration", str(round(durata, 1))], file, log, attesa_max=3 * 60)
 
     @staticmethod
     def _foto_ammesse(info: dict | None, riferimenti, con_partenza: bool) -> list:

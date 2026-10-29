@@ -219,11 +219,16 @@ function disegnaConsumi() {
 // ---------------------------------------------------------------------------
 
 /** Accetta sia una voce dell'elenco sia il dettaglio di un film. */
+// la durata vera è la somma delle inquadrature: il regista può allungarle per far stare le battute
+const durataFilm = () => film?.bibbia?.prompt?.inquadrature?.reduce((t, i) => t + Number(i.durata_secondi || 0), 0);
+
 function statoFilm(f) {
   const totale = f.inquadrature ?? f.budget?.clip ?? 0;
-  const conta = (prefisso, campo) => (f.file ? f.file.filter((n) => n.startsWith(prefisso)).length : f[campo] ?? 0);
+  // tavole e clip fatte col prompt vecchio non contano: vanno rifatte
+  const valide = (n) => !f.superati?.includes(n);
+  const conta = (prefisso, campo) => (f.file ? f.file.filter((n) => n.startsWith(prefisso) && valide(n)).length : f[campo] ?? 0);
   const tavole = conta("storyboard_", "tavole"), clip = conta("clip_", "clip");
-  const montato = f.file ? f.file.includes("film.mp4") : f.film;
+  const montato = f.file ? f.file.includes("film.mp4") && !f.superati?.some((n) => n.startsWith("clip_")) : f.film;
   const completo = f.completo ?? f.da_completare == null;
 
   const fatte = {
@@ -408,6 +413,13 @@ async function riceviFile(files, chi) {
 
 document.addEventListener("change", async (e) => {
   const d = e.target.dataset;
+  if (d.voce !== undefined && e.target.value) {
+    try {
+      film = { ...film, ...(await api(urlFilm("/voci"), { method: "PUT", body: { personaggio: d.voce, voce: e.target.value } })) };
+      avvisa(`Voce di ${d.voce} salvata. Rifai voci e suoni nel Montaggio per sentirla.`, "info");
+    } catch (err) { avvisa(err.message); }
+    return;
+  }
   if (d.caricaFile) {
     const [tipo, numero] = d.caricaFile.split(":");
     const file = e.target.files[0];
@@ -738,7 +750,7 @@ function disegnaFilm() {
     <nav class="rotaia" aria-label="Fasi del film">
       <a class="indietro" href="#/">${icona("indietro", "piccola")} Tutti i film</a>
       <h1 class="nome-film">${esc(br.titolo || "Senza titolo")}</h1>
-      <p class="dati-film">${[br.durata_secondi && `${br.durata_secondi}s`, br.formato, br.piattaforma].filter(Boolean).map(esc).join(" · ")}</p>
+      <p class="dati-film">${[(durataFilm() || br.durata_secondi) && `${durataFilm() || br.durata_secondi}s`, br.formato, br.piattaforma].filter(Boolean).map(esc).join(" · ")}</p>
       <div class="fasi">
         ${FASI.map((f, n) => voce(f.id, f.nome, s.fatte[f.id] ? icona("fatto") : n + 1,
           s.fatte[f.id] ? "fatta" : s.corrente === f.id ? "ora" : "", s.dettagli[f.id])).join("")}
@@ -798,8 +810,12 @@ function bandaProssimo(s) {
 }
 
 /** Numeri delle inquadrature che non hanno ancora una clip (o una tavola). */
+// senza tavola o clip, oppure con una fatta col prompt vecchio
 const numeriSenza = (cosa) => film.bibbia.prompt.inquadrature
-  .filter((i) => !film.file.includes(`${cosa === "clip" ? "clip" : "storyboard"}_${String(i.numero).padStart(2, "0")}.${cosa === "clip" ? "mp4" : "jpg"}`))
+  .filter((i) => {
+    const nome = `${cosa === "clip" ? "clip" : "storyboard"}_${String(i.numero).padStart(2, "0")}.${cosa === "clip" ? "mp4" : "jpg"}`;
+    return !film.file.includes(nome) || film.superati?.includes(nome);
+  })
   .map((i) => i.numero);
 
 function stimaCrediti(numeri) {
@@ -891,7 +907,29 @@ function vistaCast() {
       <div><span class="etichetta">Aspetto, copiato in ogni prompt</span><p class="en">${esc(schede[p.nome]?.scheda_visiva_en)}</p></div>
       ${costumi.filter((c) => c.personaggio === p.nome).map((c) => `<div><span class="etichetta">Costume · scene ${esc(c.scene)}</span><p class="en">${esc(c.costume_en)}</p></div>`).join("")}
       ${schede[p.nome]?.recitazione ? `<div><span class="etichetta">Recitazione</span><p>${esc(schede[p.nome].recitazione)}</p></div>` : ""}
+      ${configurazione.audio_a_parte ? `<label class="campo">Voce
+        <select data-voce="${esc(p.nome)}">${opzioniVoce(b.voci?.[p.nome])}</select></label>` : ""}
     </article>`).join("")}</div>`;
+}
+
+// Le voci arrivano dal motore una volta sola; finché non ci sono, i menu dicono che le stanno caricando.
+let vociDisponibili = null;
+function opzioniVoce(scelta) {
+  if (!vociDisponibili) {
+    caricaVoci();
+    return `<option value="">Carico le voci…</option>`;
+  }
+  return `<option value="" ${scelta ? "" : "selected"}>La sceglie la troupe</option>` + vociDisponibili
+    .map((v) => `<option value="${esc(v.id)}" ${v.id === scelta ? "selected" : ""}>${esc(v.nome)}</option>`).join("");
+}
+let vociInArrivo = null;
+function caricaVoci() {
+  vociInArrivo ||= api("/api/voci").then((r) => {
+    vociDisponibili = r.voci;
+    document.querySelectorAll("select[data-voce]").forEach((el) => {
+      el.innerHTML = opzioniVoce(film?.bibbia?.voci?.[el.dataset.voce]);
+    });
+  }).catch((e) => { vociInArrivo = null; avvisa(e.message); });
 }
 
 function vistaMondo() {
@@ -920,8 +958,10 @@ function inquadratura(i, modo) {
   const luce = b.luci?.inquadrature?.find((x) => x.numero === i.numero);
   const foto = b.fotografia?.inquadrature?.find((x) => x.numero === i.numero);
   const clip = film.file.includes(`clip_${n}.mp4`), tavola = film.file.includes(`storyboard_${n}.jpg`);
-  const esito = (film.controllo_qualita || []).filter((r) => r.inquadratura === i.numero).at(-1);
   const verticale = verticali();
+  // fatte prima che il prompt cambiasse: si vedono ancora, ma non mostrano le modifiche
+  const superata = film.superati?.includes(modo === "riprese" && clip ? `clip_${n}.mp4` : `storyboard_${n}.jpg`);
+  const esito = superata ? null : (film.controllo_qualita || []).filter((r) => r.inquadratura === i.numero).at(-1);
 
   const visivo = modo === "riprese" && clip
     ? `<video src="${media(`clip_${n}.mp4`)}" controls playsinline preload="metadata" ${tavola ? `poster="${media(`storyboard_${n}.jpg`)}"` : ""}></video><span class="stato-media">Clip</span>`
@@ -948,6 +988,7 @@ function inquadratura(i, modo) {
         ${i.battuta ? `<p class="battuta-inq">“${esc(i.battuta)}”</p>` : ""}
         ${modo === "riprese" && esito ? `<p class="qc ${esito.ok ? "approvata" : "bocciata"}">${icona(esito.ok ? "fatto" : "avviso", "piccola")}
           ${esito.ok ? "Approvata dal controllo qualità" : `Bocciata: ${esc((esito.problemi || []).join("; "))}`}${esito.tentativo > 1 ? ` · tentativo ${esito.tentativo}` : ""}</p>` : ""}
+        ${superata ? `<p class="qc bocciata">${icona("avviso", "piccola")} ${modo === "riprese" && clip ? "Clip girata" : "Tavola fatta"} col prompt vecchio: ${modo === "riprese" && clip ? "rigirala" : "rifalla"} per vedere le modifiche</p>` : ""}
         <div class="azioni-inq">${azioni}</div>
         <details>
           <summary>Regia, luce e prompt</summary>
@@ -998,6 +1039,8 @@ function faseMontaggio() {
     ${s.montato ? `<div class="film-finale"><video src="${media("film.mp4")}" controls playsinline></video></div>`
       : s.clip < s.totale ? `<p class="nota-riquadro spazio-sotto">Il film montato comparirà qui quando tutte le clip saranno girate.</p>` : ""}
     <div class="esportazioni">
+      ${configurazione.audio_a_parte ? riga("audio", "Voci e suoni", "Rifà battute e suoni d'ambiente (meno di 2 crediti a inquadratura) e rimonta il film, senza rigirare le clip",
+        `<button class="btn btn-piccolo" data-azione="rifai-audio" ${s.clip ? "" : "disabled"}>${icona("rifai", "piccola")} Rifai</button>`) : ""}
       ${riga("pellicola", "Film", s.montato ? "Il film finale in .mp4" : "Disponibile dopo il montaggio", scarica("film", s.montato))}
       ${riga("ripresa", "Clip e storyboard", s.clip || s.tavole ? "Tutte le clip e le tavole in un .zip" : "Ancora niente da scaricare", scarica("media", s.clip || s.tavole))}
       ${riga("documento", `Prompt per ${esc(motoreNome())}`, "Un .txt con un prompt per inquadratura, da incollare anche a mano nel motore video", scarica("prompt"))}
@@ -1051,7 +1094,7 @@ function faseNote() {
 // --- Lavori in corso dentro un film ---------------------------------------------
 
 function seguiInFilm(id) {
-  const titoli = { troupe: "La troupe sta lavorando", storyboard: "Sto facendo lo storyboard", video: "Si gira" };
+  const titoli = { troupe: "La troupe sta lavorando", storyboard: "Sto facendo lo storyboard", video: "Si gira", audio: "Faccio voci e suoni" };
   segui(id, (stato) => {
     const corrente = stato.tipo === "troupe" ? configurazione.agenti[stato.agente]?.nome : null;
     const box = $("#prossimo");
@@ -1071,10 +1114,10 @@ function seguiInFilm(id) {
     else if (stato.fatti < stato.richiesti) {
       // qualcuna è arrivata e qualcuna no: diciamo quali mancano e perché
       const mancanti = stato.log.map((r) => r.match(/❌ \D*#(\d+)/)?.[1]).filter(Boolean);
-      const cosa = stato.tipo === "video" ? "clip" : "tavole";
+      const cosa = { video: "clip", audio: "inquadrature con l'audio" }[stato.tipo] || "tavole";
       avvisa(`Arrivate ${stato.fatti} ${cosa} su ${stato.richiesti}${mancanti.length ? `: manca la #${mancanti.join(", #")}` : ""}. ${motivo || "Guarda il registro dei lavori."}`);
     }
-    else avvisa({ troupe: "La troupe ha finito.", storyboard: `Storyboard: ${stato.fatti} ${stato.fatti === 1 ? "tavola fatta" : "tavole fatte"}.`, video: `Riprese: ${stato.fatti} ${stato.fatti === 1 ? "clip girata" : "clip girate"}.` }[stato.tipo] || "Fatto.", "info");
+    else avvisa({ troupe: "La troupe ha finito.", storyboard: `Storyboard: ${stato.fatti} ${stato.fatti === 1 ? "tavola fatta" : "tavole fatte"}.`, video: `Riprese: ${stato.fatti} ${stato.fatti === 1 ? "clip girata" : "clip girate"}.`, audio: "Voci e suoni pronti: il film è rimontato." }[stato.tipo] || "Fatto.", "info");
     if (stato.tipo === "troupe") materialiDaApplicare = false;
     caricaConsumi();
     if (film?.id === stato.progetto) fattePrima = statoFilm(film).fatte;
@@ -1318,6 +1361,8 @@ function gruppoVideo(campi) {
   const scelto = per.TROUPE_MOTORE_VIDEO.valore || configurazione.motore_video;
   per.TROUPE_MOTORE_VIDEO.valore = scelto;
   per.TROUPE_PARTI_DA_STORYBOARD.valore ||= "si";
+  per.TROUPE_QUALITA_VIDEO.valore ||= "pro";
+  per.TROUPE_AUDIO.valore ||= "a-parte";
   return `
     ${sceltaUnica(per.TROUPE_MOTORE_VIDEO, motori.map((m) => [m.id, m.nome, m.manuale ? "" : m.collegato ? "collegato" : "da collegare"]))}
     ${motori.map((m) => `
@@ -1335,7 +1380,9 @@ function gruppoVideo(campi) {
     </div>
     ${menuCatalogo(per.TROUPE_MODELLO_VIDEO)}
     ${menuCatalogo(per.TROUPE_MODELLO_IMMAGINI)}
-    ${sceltaUnica(per.TROUPE_PARTI_DA_STORYBOARD, [["si", "Sì"], ["no", "No"]])}`;
+    ${sceltaUnica(per.TROUPE_PARTI_DA_STORYBOARD, [["si", "Sì"], ["no", "No"]])}
+    ${sceltaUnica(per.TROUPE_QUALITA_VIDEO, [["std", "Std", "la più economica"], ["pro", "Pro", "consigliata"], ["4k", "4K", "la più cara"]])}
+    ${sceltaUnica(per.TROUPE_AUDIO, [["a-parte", "A parte", "voci e suoni veri, consigliato"], ["modello", "Dal modello video", "più veloce, audio scadente"]])}`;
 }
 
 function gruppoBudget(campi) {
@@ -1560,6 +1607,7 @@ document.addEventListener("click", async (e) => {
     "storyboard-mancanti": () => avvia("/storyboard", { numeri: numeriSenza("tavola") }),
     "storyboard-tutto": () => avvia("/storyboard", { numeri: null }),
     gira: () => chiediConferma(numeriSenza("clip")),
+    "rifai-audio": () => avvia("/audio"),
     "gira-tutto": () => chiediConferma(film.bibbia.prompt.inquadrature.map((i) => i.numero)),
     rinomina, duplica, elimina, stampa,
     "carica-materiali": () => caricaMateriali(el),
