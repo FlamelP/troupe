@@ -57,6 +57,15 @@ Regista e prompt engineer sanno quali durate e formati accetta il modello scelto
 Ci sono anche i crediti per secondo, per la stima del budget, e quante volte il controllo qualità può rigirare una clip.
 Le chiavi finiscono nel file `troupe/.env`, leggibile solo da te, e valgono subito, senza riavviare. In alto a destra vedi sempre se agenti, Higgsfield e ffmpeg sono pronti.
 
+### Spesa degli agenti
+Nella barra in alto c'è un indicatore **Agenti**: la percentuale del budget mensile già spesa in token di Claude o OpenAI (verde, giallo oltre l'80%, rosso oltre il 100%). Senza budget mostra la spesa del mese in dollari.
+In **Impostazioni** trovi:
+- il riepilogo del mese: spesa, token letti e scritti, chiamate, prezzo del modello in uso;
+- la spesa per film e gli ultimi mesi;
+- la scelta del budget mensile, da $5 a $500.
+
+Le API di Claude e OpenAI si pagano a consumo e non dicono "quanto resta": Troupe conta i token di ogni chiamata (in `output/.consumi.jsonl`) e li moltiplica per il listino ufficiale in `prezzi.json` (in dollari, come fatturano). È una stima: il limite di spesa vero si imposta sul sito del fornitore, e i crediti video del motore non sono compresi. Quando i listini cambiano, aggiorna `prezzi.json`.
+
 ### Nuovo film, in quattro passi
 1. **Idea**, in una frase o una pagina.
 2. **Il film**: formato (16:9, 9:16, 1:1, 4:5, 21:9), durata, piattaforma, parole (dialoghi, voce narrante, nessuna), lingua, stile visivo, tono e note per la troupe. Quello che lasci su "decide il produttore" lo sceglie la troupe.

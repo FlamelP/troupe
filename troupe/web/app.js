@@ -153,8 +153,64 @@ async function caricaStato() {
     pronto() ? `${motoreNome()} pronto` : `Collega ${motoreNome()} per storyboard e video`,
     c.ffmpeg ? "ffmpeg presente: controllo qualità e montaggio attivi" : "Installa ffmpeg (brew install ffmpeg) per controllo qualità e montaggio",
   ].join(" · ");
+  caricaConsumi();
   $("#modifica-agente").innerHTML = c.agenti.slice(1)
     .map((a, n) => `<option value="${n}">${esc(a.nome)}</option>`).join("");
+}
+
+// ---------------------------------------------------------------------------
+// Spesa degli agenti: indicatore nella barra e riepilogo in Impostazioni
+// ---------------------------------------------------------------------------
+
+let consumo = null;
+const dollari = (n) => n == null ? "?" : n < 0.01 && n > 0 ? "< $0,01" : `$${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const token = (n) => n >= 1e6 ? `${(n / 1e6).toLocaleString("it-IT", { maximumFractionDigits: 1 })} mln` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
+const livello = (p) => p == null ? "" : p >= 100 ? "oltre" : p >= 80 ? "vicino" : "";
+
+async function caricaConsumi() {
+  try { consumo = await api("/api/consumi"); } catch { return; }
+  const c = consumo, box = $("#consumo");
+  if (!configurazione?.cervello && !c.chiamate) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = `consumo ${livello(c.percentuale)}`;
+  box.title = c.budget ? `Spesa degli agenti questo mese: ${dollari(c.dollari)} su ${dollari(c.budget)}` : "Spesa degli agenti questo mese: scegli un budget in Impostazioni per vedere la percentuale";
+  box.innerHTML = c.budget
+    ? `<span class="etichetta-consumo">Agenti</span><span class="barra-consumo"><i style="width:${Math.min(c.percentuale, 100)}%"></i></span><strong>${Math.round(c.percentuale)}%</strong>`
+    : `<span class="etichetta-consumo">Agenti</span><strong>${dollari(c.dollari)}</strong><span class="etichetta-consumo">questo mese</span>`;
+  if (!$("#vista-impostazioni").hidden) disegnaConsumi();
+}
+
+function disegnaConsumi() {
+  const box = $("#riepilogo-consumi");
+  const c = consumo;
+  if (!box || !c) return;
+  const nomeMese = new Date(`${c.mese}-01`).toLocaleDateString("it-IT", { month: "long", year: "numeric" });
+  const massimo = Math.max(...c.per_mese.map((m) => m.dollari), c.budget || 0, 0.01);
+  box.innerHTML = `
+    <div class="consumi-testa">
+      <div>
+        <h2 class="titoletto">Spesa degli agenti · ${esc(nomeMese)}</h2>
+        <p class="aiuto">Stima fatta contando i token di ogni chiamata e moltiplicandoli per il listino ufficiale (in dollari, come fatturano Anthropic e OpenAI).</p>
+      </div>
+      <p class="cifra-grande ${livello(c.percentuale)}">${dollari(c.dollari)}${c.budget ? `<small> su ${dollari(c.budget)}</small>` : ""}</p>
+    </div>
+    ${c.budget ? `<div class="barra-grande ${livello(c.percentuale)}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(c.percentuale)}" aria-label="Budget usato">
+        <i style="width:${Math.min(c.percentuale, 100)}%"></i></div>
+      <p class="aiuto">${Math.round(c.percentuale)}% del budget mensile usato${c.percentuale >= 100 ? ": hai superato il budget. Troupe non blocca niente, il limite vero lo imposti sul sito del fornitore." : c.percentuale >= 80 ? ": ci sei vicino." : "."}</p>`
+      : `<p class="aiuto">Scegli qui sotto un budget mensile per vedere la percentuale anche nella barra in alto.</p>`}
+    <dl class="numeri-consumo">
+      <div><dt>Token letti</dt><dd>${token(c.token_entrata)}</dd></div>
+      <div><dt>Token scritti</dt><dd>${token(c.token_uscita)}</dd></div>
+      <div><dt>Chiamate</dt><dd>${c.chiamate}</dd></div>
+      ${c.modello ? `<div><dt>Prezzo di ${esc(c.modello.id)}</dt><dd>${c.modello.prezzo ? `$${c.modello.prezzo[0]} / $${c.modello.prezzo[1]}<small> per milione</small>` : "non nel listino"}</dd></div>` : ""}
+    </dl>
+    ${c.senza_prezzo.length ? `<p class="qc bocciata">${icona("avviso", "piccola")} Stima per difetto: ${c.senza_prezzo.map(esc).join(", ")} non ${c.senza_prezzo.length === 1 ? "è" : "sono"} nel listino (troupe/prezzi.json).</p>` : ""}
+    ${c.per_film.length ? `<h3 class="etichetta">Per film, questo mese</h3>
+      <ul class="per-film">${c.per_film.map((f) => `<li><span>${esc(f.titolo)}</span><span class="aiuto">${token(f.token)} token</span><strong>${dollari(f.dollari)}</strong></li>`).join("")}</ul>` : ""}
+    ${c.per_mese.length > 1 ? `<h3 class="etichetta">Ultimi mesi</h3>
+      <div class="mesi">${c.per_mese.map((m) => `<div class="mese"><span class="colonna" style="height:${Math.max(4, m.dollari / massimo * 100)}%" title="${dollari(m.dollari)}"></span>
+        <span class="aiuto">${new Date(`${m.mese}-01`).toLocaleDateString("it-IT", { month: "short" })}</span></div>`).join("")}</div>` : ""}
+    <p class="aiuto">Listino aggiornato al ${esc(c.listino.aggiornato)}. Il limite di spesa vero lo imposti sul sito del fornitore; i crediti video del motore non sono compresi.</p>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -566,6 +622,7 @@ function mostraLavoroNuovo(id) {
     $("#registro").textContent = stato.log.join("\n");
     $("#registro").scrollTop = 1e9;
   }, (stato) => {
+    caricaConsumi();
     if (stato.stato === "finito") {
       avvisa("La troupe ha finito: ecco il tuo film.", "info");
       return vai(`#/film/${encodeURIComponent(stato.progetto)}/scrittura`);
@@ -936,6 +993,7 @@ function seguiInFilm(id) {
     if (stato.stato === "errore") avvisa(`Qualcosa è andato storto: ${stato.errore}`);
     else avvisa({ troupe: "La troupe ha finito.", storyboard: "Storyboard pronto.", video: "Riprese finite." }[stato.tipo] || "Fatto.", "info");
     if (stato.tipo === "troupe") materialiDaApplicare = false;
+    caricaConsumi();
     if (film?.id === stato.progetto) fattePrima = statoFilm(film).fatte;
     if (film?.id === stato.progetto && location.hash.startsWith(`#/film/${encodeURIComponent(stato.progetto)}`)) mostraFilm(stato.progetto, film.fase);
   });
@@ -1170,6 +1228,7 @@ function gruppoBudget(campi) {
   per.TROUPE_RITENTATIVI.valore ||= "1";
   const crediti = per.TROUPE_CREDITI_PER_SECONDO;
   return `
+    ${sceltaUnica(per.TROUPE_BUDGET_MENSILE, [["", "Nessuno"], ...["5", "10", "20", "50", "100", "200", "500"].map((d) => [d, `$${d}`])])}
     <div class="impostazione">
       <label class="campo" for="campo-${crediti.chiave}">${esc(crediti.etichetta)}</label>
       <input id="campo-${crediti.chiave}" name="${crediti.chiave}" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(crediti.valore)}" placeholder="Es. 2">
@@ -1188,6 +1247,7 @@ function disegnaImpostazioni(campi) {
     <div class="impostazioni">
       <h1 class="titolone">Impostazioni</h1>
       <p class="sottotitolo">Le chiavi restano solo su questo Mac, nel file <code>troupe/.env</code>, e valgono subito, senza riavviare.</p>
+      <section class="gruppo" id="riepilogo-consumi" aria-live="polite"></section>
       <form id="form-impostazioni">
         ${gruppi.map((g) => `
           <section class="gruppo">
@@ -1200,6 +1260,7 @@ function disegnaImpostazioni(campi) {
   const scelto = $('input[name="TROUPE_PROVIDER"]:checked')?.value;
   if (scelto) caricaModelli(scelto);
   caricaCatalogo();
+  caricaConsumi();
 }
 
 // --- Catalogo del motore video -------------------------------------------------
@@ -1290,7 +1351,7 @@ async function caricaModelli(fornitore) {
     campo.innerHTML = `<button type="button"><selectedcontent></selectedcontent></button>`
       + `<option value=""><span>Predefinito</span><small>${esc(predefinito)}</small></option>`
       + (attuale && !ids.includes(attuale) ? `<option value="${esc(attuale)}"><span>${esc(attuale)}</span><small>non più in elenco</small></option>` : "")
-      + modelli.map((m) => `<option value="${esc(m.id)}"><span>${esc(m.nome)}</span>${m.nome !== m.id ? `<small>${esc(m.id)}</small>` : ""}</option>`).join("");
+      + modelli.map((m) => `<option value="${esc(m.id)}"><span>${esc(m.nome)}</span><small>${[m.nome !== m.id && m.id, m.prezzo && `$${m.prezzo[0]} / $${m.prezzo[1]} per milione`].filter(Boolean).map(esc).join(" · ")}</small></option>`).join("");
     campo.value = attuale;
     aiuto.textContent = `${modelli.length} modelli disponibili con la tua chiave.`;
   } catch (e) {

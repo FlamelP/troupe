@@ -65,6 +65,20 @@ h1, h2, h3, p { margin: 0; }
 }
 .nav-principale a:hover { color: var(--testo); }
 .nav-principale a.attivo { color: var(--testo); border-bottom-color: var(--giallo); }
+.consumo {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 99px;
+  text-decoration: none; font-size: 13px; color: var(--testo); background: var(--pannello); border: 1px solid var(--linea);
+  transition: border-color var(--rapido);
+}
+.consumo:hover { border-color: var(--linea-forte); }
+.consumo .etichetta-consumo { color: var(--tenue); }
+.consumo strong { font-weight: 600; }
+.barra-consumo { width: 56px; height: 6px; border-radius: 6px; background: var(--pannello-3); overflow: hidden; }
+.barra-consumo i, .barra-grande i { display: block; height: 100%; background: var(--verde); border-radius: inherit; transition: width 400ms cubic-bezier(.16, 1, .3, 1); }
+.consumo.vicino .barra-consumo i, .barra-grande.vicino i { background: var(--giallo); }
+.consumo.oltre .barra-consumo i, .barra-grande.oltre i { background: var(--rosso-chiaro); }
+.consumo.oltre strong { color: var(--rosso-chiaro); }
+.consumo + .stato { margin-left: 0; }
 .stato { margin-left: auto; display: flex; gap: 14px; text-decoration: none; font-size: 13px; color: var(--tenue); }
 .spia { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .spia::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--rosso); }
@@ -453,6 +467,25 @@ select:disabled { cursor: progress; opacity: .6; }
 .riga-segreta { display: flex; gap: 10px; align-items: center; }
 .segmenti span small { margin-left: 4px; }
 .fornitore { display: grid; gap: 20px; }
+#riepilogo-consumi:empty { display: none; }
+.consumi-testa { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 24px; }
+.consumi-testa > div { display: grid; gap: 4px; max-width: 52ch; }
+.cifra-grande { font: 44px/1 var(--display); letter-spacing: .01em; }
+.cifra-grande small { font: 500 14px var(--corpo); color: var(--tenue); }
+.cifra-grande.oltre { color: var(--rosso-chiaro); }
+.barra-grande { height: 10px; border-radius: 10px; background: var(--pannello-3); overflow: hidden; margin: 4px 0 -8px; }
+.numeri-consumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; }
+.numeri-consumo div { padding: 12px 14px; border-radius: var(--raggio); background: var(--pannello-2); }
+.numeri-consumo dt { font-size: 12px; color: var(--tenue); overflow-wrap: anywhere; }
+.numeri-consumo dd { margin: 2px 0 0; font-weight: 600; font-size: 17px; }
+.numeri-consumo dd small { font-weight: 400; font-size: 12px; color: var(--tenue); }
+.per-film { list-style: none; margin: -12px 0 0; padding: 0; display: grid; }
+.per-film li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--linea); }
+.per-film li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mesi { display: flex; gap: 10px; align-items: end; height: 90px; margin-top: -12px; }
+.mese { flex: 1; max-width: 48px; height: 100%; display: grid; grid-template-rows: 1fr auto; justify-items: center; gap: 4px; }
+.mese .colonna { align-self: end; width: 100%; border-radius: 4px 4px 0 0; background: var(--linea-forte); }
+.mese:last-child .colonna { background: var(--testo); }
 .riga-catalogo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: var(--raggio); background: var(--pannello-2); }
 .segmenti input:disabled + span { opacity: .45; cursor: not-allowed; }
 @supports (appearance: base-select) {
@@ -501,9 +534,14 @@ code { font-family: var(--copione); color: var(--testo); }
 /* --- Schermi stretti --------------------------------------------------- */
 @media (max-width: 900px) {
   .vista { padding: 28px 16px 72px; }
-  .barra { padding: 0 16px; gap: 16px; }
+  .barra { padding: 0 16px; gap: 10px; }
+  .nav-principale a { padding: 0 6px; }
   .stato { gap: 10px; font-size: 12px; }
-  .logo { font-size: 24px; gap: 10px; }
+  .consumo { padding: 5px 10px; font-size: 12px; }
+  .consumo .etichetta-consumo { display: none; }
+  .barra-consumo { width: 36px; }
+  .logo { font-size: 22px; gap: 8px; }
+  .ciak { width: 24px; height: 17px; }
   .nav-principale [data-nav="home"] { display: none; }
   .stato .spia:not(.ko) { display: none; }
   .spia .lungo { display: none; }

@@ -17,6 +17,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+import consumi
 from motori import MOTORI
 
 try:
@@ -33,6 +34,11 @@ _locale = threading.local()
 
 def usa_log(funzione) -> None:
     _locale.log = funzione
+
+
+def usa_progetto(nome: str | None) -> None:
+    """Il film a cui attribuire i token spesi da questo thread."""
+    _locale.progetto = nome
 
 
 def log(messaggio: str) -> None:
@@ -112,6 +118,8 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
             system=sistema,
             messages=[{"role": "user", "content": contenuto}],
         )
+        consumi.registra("anthropic", CLAUDE_MODEL, risposta.usage.input_tokens, risposta.usage.output_tokens,
+                         getattr(_locale, "progetto", None))
         return "".join(b.text for b in risposta.content if b.type == "text")
 
     if fornitore == "openai":
@@ -126,6 +134,9 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
                 {"role": "user", "content": contenuto},
             ],
         )
+        if risposta.usage:
+            consumi.registra("openai", OPENAI_MODEL, risposta.usage.prompt_tokens, risposta.usage.completion_tokens,
+                             getattr(_locale, "progetto", None))
         return risposta.choices[0].message.content
 
     raise RuntimeError("Manca la chiave degli agenti: imposta ANTHROPIC_API_KEY oppure OPENAI_API_KEY.")

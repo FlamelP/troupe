@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+import consumi
 import studio
 from motori import MOTORI
 
@@ -54,6 +55,7 @@ def avvia_lavoro(tipo: str, progetto: str | None, funzione) -> dict:
 
     def esegui():
         studio.usa_log(lavoro["log"].append)
+        studio.usa_progetto(lavoro["progetto"])
         try:
             funzione(lavoro)
             lavoro["stato"] = "finito"
@@ -111,6 +113,8 @@ IMPOSTAZIONI = [
     ("Video", "TROUPE_MODELLO_IMMAGINI", "Modello per lo storyboard", False, "Le tavole dello storyboard: costano molto meno dei video."),
     ("Video", "TROUPE_PARTI_DA_STORYBOARD", "Parti dallo storyboard", False,
      "Se il modello lo permette, ogni clip parte dalla sua tavola: i personaggi restano più uguali."),
+    ("Budget", "TROUPE_BUDGET_MENSILE", "Budget mensile per gli agenti", False,
+     "Quanto vuoi spendere al mese in token di Claude o OpenAI. La percentuale in alto si calcola su questo."),
     ("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare."),
     ("Budget", "TROUPE_RITENTATIVI", "Rigenerazioni del controllo qualità", False, "Quante volte rifare una clip bocciata."),
 ]
@@ -121,6 +125,7 @@ SCELTE = {
     "TROUPE_MOTORE_VIDEO": tuple(MOTORI),
     "TROUPE_PARTI_DA_STORYBOARD": ("si", "no"),
     "TROUPE_RITENTATIVI": ("0", "1", "2", "3"),
+    "TROUPE_BUDGET_MENSILE": ("", "5", "10", "20", "50", "100", "200", "500"),
 }
 # Nomi delle prime versioni, letti se il nome nuovo non c'è.
 VECCHI_NOMI = {"TROUPE_MODELLO_VIDEO": "HIGGSFIELD_VIDEO_MODEL", "TROUPE_MODELLO_IMMAGINI": "HIGGSFIELD_IMAGE_MODEL",
@@ -214,10 +219,22 @@ def modelli(fornitore: str):
     if not os.getenv(studio.CHIAVI_FORNITORI[fornitore]):
         raise HTTPException(400, "Inserisci e salva prima la chiave: poi l'elenco dei modelli arriva da solo.")
     try:
-        return {"modelli": studio.elenca_modelli(fornitore),
+        return {"modelli": [{**m, "prezzo": consumi.prezzo(m["id"])} for m in studio.elenca_modelli(fornitore)],
                 "predefinito": {"anthropic": "claude-opus-5-5", "openai": "gpt-5"}[fornitore]}
     except Exception as e:
         raise HTTPException(502, f"{studio.NOMI_FORNITORI[fornitore]} non ha risposto: {e}. Controlla la chiave.")
+
+
+@app.get("/api/consumi")
+def leggi_consumi():
+    budget = float(os.getenv("TROUPE_BUDGET_MENSILE") or 0) or None
+    riepilogo = consumi.riepilogo(budget)
+    titoli = {p["id"]: p["titolo"] for p in elenco_progetti()}
+    for voce in riepilogo["per_film"]:
+        voce["titolo"] = titoli.get(voce["progetto"]) or ("Prima del titolo: domande e brief" if not voce["progetto"] else voce["progetto"])
+    modello = studio.CLAUDE_MODEL if studio.fornitore_attivo() == "anthropic" else studio.OPENAI_MODEL
+    riepilogo["modello"] = {"id": modello, "prezzo": consumi.prezzo(modello)} if studio.fornitore_attivo() else None
+    return riepilogo
 
 
 @app.get("/api/motori")
@@ -361,6 +378,7 @@ def domande(corpo: Domande):
         raise HTTPException(400, "Scrivi prima la tua idea.")
     materiali = [{"file": m.nome, "uso": m.uso, "nota": m.nota, "tipo": "testo" if m.testo else "immagine",
                   "testo": m.testo} for m in corpo.materiali]
+    studio.usa_progetto(None)  # il film non esiste ancora
     try:
         return {"domande": studio.domande_produttore(corpo.idea, corpo.impostazioni, materiali)}
     except RuntimeError as e:
@@ -387,6 +405,7 @@ def crea_progetto(corpo: NuovoProgetto):
                 provvisoria.rename(c)
                 lavoro["progetto"] = c.name
                 occupati[c.name] = lavoro["id"]
+            studio.usa_progetto(c.name)
             # Salvato a ogni passo: se un agente fallisce, il lavoro fatto non va perso e si può riprendere.
             studio.lavora_troupe(bibbia, on_agente=lambda n: (lavoro.update(agente=n + 1), studio.salva(bibbia, c)), cartella=c)
             studio.salva(bibbia, c)
