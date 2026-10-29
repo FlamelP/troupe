@@ -1,17 +1,23 @@
 """Motori di generazione video e immagini.
 
-Troupe non parla direttamente con Higgsfield: parla con un "motore". Per aggiungerne un altro
-(Runway, Luma, fal.ai...) basta scrivere una classe come `Higgsfield` qui sotto e registrarla in MOTORI.
+Troupe non parla direttamente con Higgsfield: parla con un "motore". Oggi ce ne sono tre:
+- Higgsfield · API: chiave API e credito prepagato in dollari;
+- Higgsfield · abbonamento: il programma ufficiale `higgsfield` collegato al tuo account, crediti del piano;
+- A mano: Troupe ti dà i prompt, tu generi dove vuoi e ricarichi le clip.
+Per aggiungerne un altro (Runway, Luma, fal.ai...) basta scrivere una classe qui sotto e registrarla in MOTORI.
 
 Ogni motore sa:
-- quali chiavi gli servono (`chiavi`) e se sono presenti (`configurato`);
+- se è pronto (`configurato`) e cosa mostrare all'utente (`stato`: collegamento, piano, crediti);
 - quali modelli offre (`catalogo`), con durate e formati ammessi;
+- quanto costerebbe una clip (`stima_crediti`, se il motore lo sa dire);
 - generare una clip (`genera_video`) e un'immagine di storyboard (`genera_immagine`).
 """
 
 import json
 import os
 import re
+import shutil
+import subprocess
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -47,11 +53,22 @@ def durate_ammesse(campo: dict) -> list[int]:
 class Motore:
     id = ""
     nome = ""
+    descrizione = ""
     # (variabile d'ambiente, etichetta, aiuto)
     chiavi: list[tuple[str, str, str]] = []
+    manuale = False  # True: le clip le genera l'utente e le ricarica in Troupe
 
     def configurato(self) -> bool:
         return all(os.getenv(variabile) for variabile, *_ in self.chiavi)
+
+    def stato(self) -> dict:
+        """Cosa mostrare in Impostazioni: collegato o no, con una frase e (se si sa) il saldo crediti."""
+        pronto = self.configurato()
+        return {"collegato": pronto, "testo": "Chiave presente" if pronto else "Manca la chiave", "saldo": None}
+
+    def stima_crediti(self, id_modello: str, formato: str, durata: int) -> float | None:
+        """Crediti di una clip, se il motore sa stimarli; altrimenti None (si usa la stima a mano)."""
+        return None
 
     def catalogo(self, forza: bool = False) -> dict:
         """{"video": [...], "immagini": [...]}; ogni voce: id, nome, durate, formati, da_immagine."""
@@ -65,10 +82,12 @@ class Motore:
         return next((m for m in catalogo["video"] + catalogo["immagini"] if m["id"] == id_modello), None)
 
     def genera_video(self, id_modello: str, prompt: str, formato: str, durata: int, file: Path,
-                     immagine: Path | None = None, log=print) -> bool:
+                     immagine: Path | None = None, log=print, riferimenti: list[Path] = ()) -> bool:
+        """`immagine`: la tavola come primo fotogramma; `riferimenti`: foto di personaggi e prodotto."""
         raise NotImplementedError
 
-    def genera_immagine(self, id_modello: str, prompt: str, formato: str, file: Path, log=print) -> bool:
+    def genera_immagine(self, id_modello: str, prompt: str, formato: str, file: Path, log=print,
+                        riferimenti: list[Path] = ()) -> bool:
         raise NotImplementedError
 
 
@@ -79,7 +98,8 @@ class Motore:
 
 class Higgsfield(Motore):
     id = "higgsfield"
-    nome = "Higgsfield"
+    nome = "Higgsfield · API"
+    descrizione = "Con la chiave API e il credito prepagato in dollari della console di Higgsfield."
     chiavi = [("HF_KEY", "Chiave Higgsfield", "Nel formato chiave:segreto, dalla sezione API di console.higgsfield.ai.")]
     DOCS = "https://docs.higgsfield.ai/docs/models/"
 
@@ -212,7 +232,7 @@ class Higgsfield(Motore):
         if durata and info["durate"]:
             argomenti["duration"] = piu_vicino(durata, info["durate"])
 
-    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print) -> bool:
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:
         info = self.modello(id_modello)
         endpoint, argomenti = id_modello, {"prompt": prompt}
         if immagine and info and info["da_immagine"]:
@@ -224,10 +244,228 @@ class Higgsfield(Motore):
         self._adatta(info, argomenti, formato, durata, log)
         return self._chiama(endpoint, argomenti, file, "mp4|mov|webm", ("video", "videos"), log)
 
-    def genera_immagine(self, id_modello, prompt, formato, file, log=print) -> bool:
+    def genera_immagine(self, id_modello, prompt, formato, file, log=print, riferimenti=()) -> bool:
         argomenti = {"prompt": prompt}
         self._adatta(self.modello(id_modello), argomenti, formato, None, log)
         return self._chiama(id_modello, argomenti, file, "jpe?g|png|webp", ("images", "image"), log)
 
 
-MOTORI: dict[str, Motore] = {m.id: m for m in (Higgsfield(),)}
+# ---------------------------------------------------------------------------
+# Higgsfield con l'abbonamento: il programma ufficiale `higgsfield` (npm i -g @higgsfield/cli)
+# ---------------------------------------------------------------------------
+
+
+class HiggsfieldAbbonamento(Motore):
+    id = "higgsfield-abbonamento"
+    nome = "Higgsfield · abbonamento"
+    descrizione = "Con il tuo account e i crediti del piano, tramite il programma ufficiale di Higgsfield."
+    STATI_FALLITI = {"failed", "error", "nsfw", "canceled", "cancelled", "rejected"}
+    _stato_cache: tuple[float, dict] | None = None
+    _costi: dict = {}
+
+    @staticmethod
+    def programma() -> str | None:
+        return shutil.which("higgsfield")
+
+    def _esegui(self, *argomenti: str, attesa: int = 120) -> dict | list:
+        """Lancia `higgsfield ... --json` e restituisce il JSON; in caso di errore, il messaggio del programma."""
+        uscita = subprocess.run([self.programma() or "higgsfield", *argomenti, "--json"],
+                                capture_output=True, text=True, timeout=attesa)
+        testo = uscita.stdout.strip()
+        if uscita.returncode != 0 or not testo:
+            messaggio = (uscita.stderr or uscita.stdout).strip().splitlines()
+            raise RuntimeError(next((r.removeprefix("Error: ") for r in messaggio if r.startswith("Error")), " ".join(messaggio)[:300]))
+        return json.loads(testo)
+
+    def stato(self) -> dict:
+        if not self.programma():
+            return {"collegato": False, "saldo": None,
+                    "testo": "Il programma di Higgsfield non è installato: npm install -g @higgsfield/cli"}
+        if self._stato_cache and time.time() - self._stato_cache[0] < 60:
+            return self._stato_cache[1]
+        try:
+            conto = self._esegui("account", "status", attesa=30)
+            stato = {"collegato": True, "saldo": conto.get("credits"),
+                     "testo": f"Collegato · piano {conto.get('subscription_plan_type') or '?'}"}
+        except Exception as e:
+            stato = {"collegato": False, "saldo": None, "testo": f"Non collegato: {e}"}
+        HiggsfieldAbbonamento._stato_cache = (time.time(), stato)
+        return stato
+
+    def configurato(self) -> bool:
+        return self.stato()["collegato"]
+
+    def accedi(self) -> None:
+        """Apre il browser sulla pagina di accesso di Higgsfield; il resto lo fa l'utente."""
+        subprocess.Popen([self.programma() or "higgsfield", "auth", "login"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        HiggsfieldAbbonamento._stato_cache = None
+
+    # --- Catalogo: lo chiede direttamente al programma, con i parametri di ogni modello ---------
+
+    def _costruisci(self) -> dict:
+        elenchi = {tipo: self._esegui("model", "list", f"--{tipo}") for tipo in ("video", "image")}
+
+        def dettagli(job):
+            try:
+                return self._esegui("model", "get", job, attesa=60)
+            except Exception:
+                return None
+
+        catalogo = {"aggiornato": time.time()}
+        with ThreadPoolExecutor(8) as gruppo:
+            for tipo, chiave in (("video", "video"), ("image", "immagini")):
+                voci = []
+                for modello in gruppo.map(dettagli, [m["job_type"] for m in elenchi[tipo]]):
+                    if not modello:
+                        continue
+                    parametri = {p["name"]: p for p in modello.get("params", [])}
+                    richiesti = {n for n, p in parametri.items() if p.get("required")}
+                    # In Troupe si parte da un prompt: niente upscaler, editor o modelli che vogliono per forza un file.
+                    if "prompt" not in parametri or not richiesti <= {"prompt"}:
+                        continue
+                    # Chi non ha né formato né durata è uno strumento di modifica (Genjutsu, rimuovi sfondo...).
+                    if "aspect_ratio" not in parametri and (tipo == "image" or "duration" not in parametri):
+                        continue
+                    voci.append({
+                        "id": modello["job_type"], "nome": modello.get("display_name") or modello["job_type"],
+                        "durate": durate_ammesse(parametri.get("duration", {})),
+                        "formati": [f for f in parametri.get("aspect_ratio", {}).get("enum") or [] if re.match(r"^\d+:\d+$", f)],
+                        "da_immagine": modello["job_type"] if "start_image" in parametri else None,
+                        "campo_immagine": "start_image" if "start_image" in parametri else None,
+                        "riferimenti": "image_references" in parametri,
+                    })
+                catalogo[chiave] = sorted(voci, key=lambda m: m["nome"])
+        return catalogo
+
+    def catalogo(self, forza: bool = False) -> dict:
+        file = CACHE / f"{self.id}.json"
+        if not forza and file.exists() and time.time() - file.stat().st_mtime < DURATA_CACHE:
+            return json.loads(file.read_text())
+        if not self.programma():
+            raise RuntimeError("il programma di Higgsfield non è installato")
+        catalogo = self._costruisci()
+        CACHE.mkdir(exist_ok=True)
+        file.write_text(json.dumps(catalogo, ensure_ascii=False, indent=1))
+        return catalogo
+
+    # --- Generazione ---------------------------------------------------------------------
+
+    def _parametri(self, info: dict | None, formato: str, durata: int | None, log) -> list[str]:
+        argomenti = []
+        if info and info["formati"]:
+            scelto = piu_vicino(formato, info["formati"], lambda a, b: abs(rapporto(a) - rapporto(b)))
+            if scelto != formato:
+                log(f"   ℹ️  Il modello non fa il {formato}: uso il {scelto}")
+            argomenti += ["--aspect_ratio", scelto]
+        if durata:
+            argomenti += ["--duration", str(piu_vicino(durata, info["durate"]) if info and info["durate"] else durata)]
+        return argomenti
+
+    def stima_crediti(self, id_modello, formato, durata) -> float | None:
+        chiave = (id_modello, formato, durata)
+        if chiave not in self._costi:
+            try:
+                argomenti = self._parametri(self.modello(id_modello), formato, durata, lambda _: None)
+                self._costi[chiave] = self._esegui("generate", "cost", id_modello, "--prompt", "stima", *argomenti, attesa=30).get("credits")
+            except Exception:
+                return None
+        return self._costi[chiave]
+
+    @staticmethod
+    def _id_lavoro(risposta) -> str | None:
+        if isinstance(risposta, dict):
+            if isinstance(risposta.get("id"), str):
+                return risposta["id"]
+            risposta = list(risposta.values())
+        for voce in risposta if isinstance(risposta, list) else []:
+            trovato = HiggsfieldAbbonamento._id_lavoro(voce)
+            if trovato:
+                return trovato
+        return None
+
+    def _genera(self, id_modello: str, argomenti: list[str], file: Path, log, attesa_max: int) -> bool:
+        lavoro = self._id_lavoro(self._esegui("generate", "create", id_modello, *argomenti, attesa=300))
+        if not lavoro:
+            log("   ⚠️  Higgsfield non ha restituito il numero del lavoro")
+            return False
+        HiggsfieldAbbonamento._stato_cache = None  # i crediti sono cambiati
+        ultimo, fine = None, time.time() + attesa_max
+        while time.time() < fine:
+            dettagli = self._esegui("generate", "get", lavoro, attesa=60)
+            stato = str(dettagli.get("status", "")).lower()
+            if stato != ultimo:
+                log(f"   … {stato or 'in coda'}")
+                ultimo = stato
+            if stato == "completed" and dettagli.get("result_url"):
+                scarica_file(dettagli["result_url"], file)
+                return True
+            if stato in self.STATI_FALLITI:
+                log(f"   ⚠️  Higgsfield ha risposto «{stato}»")
+                return False
+            time.sleep(5)
+        log("   ⚠️  Troppo tempo d'attesa: il lavoro continua su Higgsfield, lo trovi tra le tue generazioni")
+        return False
+
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:
+        info = self.modello(id_modello)
+        argomenti = ["--prompt", prompt, *self._parametri(info, formato, durata, log)]
+        if immagine and (not info or info["da_immagine"]):
+            log("   🖼️  Parto dallo storyboard come primo fotogramma")
+            argomenti += ["--start-image", str(immagine)]
+        elif riferimenti and info and info["riferimenti"]:
+            log(f"   🧑 Passo {len(riferimenti)} foto di riferimento dei personaggi")
+            for foto in riferimenti:
+                argomenti += ["--image-references", str(foto)]
+        return self._genera(id_modello, argomenti, file, log, attesa_max=20 * 60)
+
+    def genera_immagine(self, id_modello, prompt, formato, file, log=print, riferimenti=()) -> bool:
+        info = self.modello(id_modello)
+        argomenti = ["--prompt", prompt, *self._parametri(info, formato, None, log)]
+        if riferimenti and info and info["riferimenti"]:
+            for foto in riferimenti:
+                argomenti += ["--image-references", str(foto)]
+        return self._genera(id_modello, argomenti, file, log, attesa_max=5 * 60)
+
+
+# ---------------------------------------------------------------------------
+# A mano: per generare sul sito (dove valgono anche le generazioni illimitate del piano) o in ChatGPT
+# ---------------------------------------------------------------------------
+
+
+class Manuale(Motore):
+    id = "manuale"
+    nome = "A mano"
+    descrizione = "Troupe ti dà il prompt di ogni inquadratura; tu generi dove vuoi e ricarichi tavole e clip."
+    manuale = True
+
+    def configurato(self) -> bool:
+        return True
+
+    def stato(self) -> dict:
+        return {"collegato": True, "saldo": None, "testo": "Copi i prompt e ricarichi tu tavole e clip"}
+
+    def catalogo(self, forza: bool = False) -> dict:
+        voce = {"id": "a-mano", "nome": "Lo scelgo io dove genero", "durate": [], "formati": [],
+                "da_immagine": None, "campo_immagine": None, "riferimenti": False}
+        return {"video": [voce], "immagini": [voce], "aggiornato": time.time()}
+
+    def genera_video(self, *args, log=print, **kwargs) -> bool:
+        log("   ✋ Modalità a mano: copia il prompt, genera la clip e ricaricala nell'inquadratura")
+        return False
+
+    def genera_immagine(self, *args, log=print, **kwargs) -> bool:
+        log("   ✋ Modalità a mano: copia il prompt, genera la tavola e ricaricala nell'inquadratura")
+        return False
+
+
+MOTORI: dict[str, Motore] = {m.id: m for m in (HiggsfieldAbbonamento(), Higgsfield(), Manuale())}
+
+
+def motore_predefinito() -> str:
+    """Senza una scelta in Impostazioni: la chiave API se c'è, poi l'abbonamento, altrimenti a mano."""
+    if MOTORI["higgsfield"].configurato():
+        return "higgsfield"
+    if HiggsfieldAbbonamento.programma():
+        return "higgsfield-abbonamento"
+    return "manuale"

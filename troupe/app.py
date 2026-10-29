@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 import consumi
 import studio
-from motori import MOTORI
+from motori import MOTORI, Motore
 
 QUI = Path(__file__).parent
 OUTPUT = QUI / "output"
@@ -239,7 +239,19 @@ def leggi_consumi():
 
 @app.get("/api/motori")
 def motori():
-    return [{"id": m.id, "nome": m.nome, "configurato": m.configurato()} for m in MOTORI.values()]
+    return [{"id": m.id, "nome": m.nome, "descrizione": m.descrizione, "manuale": m.manuale,
+             "con_chiavi": bool(m.chiavi), "stima": type(m).stima_crediti is not Motore.stima_crediti, **m.stato()}
+            for m in MOTORI.values()]
+
+
+@app.post("/api/motori/{motore_id}/accedi")
+def accedi_motore(motore_id: str):
+    """Apre nel browser la pagina di accesso del motore (per l'abbonamento Higgsfield)."""
+    motore = MOTORI.get(motore_id)
+    if not motore or not hasattr(motore, "accedi"):
+        raise HTTPException(404, "Questo motore non ha un accesso da browser.")
+    motore.accedi()
+    return {"ok": True}
 
 
 @app.get("/api/motori/{motore_id}/modelli")
@@ -516,6 +528,8 @@ def togli_materiale(progetto: str, nome: str):
 
 def richiedi_motore(serve_modello_video: bool):
     nome = studio.motore().nome
+    if studio.motore().manuale:
+        raise HTTPException(400, "Con il motore «a mano» tavole e clip le generi tu: copia il prompt e carica il file nell'inquadratura.")
     if not studio.video_collegato():
         raise HTTPException(400, f"{nome} non è collegato: aggiungi la chiave in Impostazioni.")
     if not serve_modello_video and not studio.MODELLO_IMMAGINI:
@@ -536,6 +550,39 @@ def genera(progetto: str, corpo: Scelta = Scelta()):
     richiedi_motore(True)
     bibbia, c = carica(progetto), cartella(progetto)
     return avvia_lavoro("video", progetto, lambda _: studio.genera_video(bibbia, c, corpo.numeri))
+
+
+@app.post("/api/progetti/{progetto}/stima")
+def stima(progetto: str, corpo: Scelta = Scelta()):
+    """Clip, secondi e crediti prima di girare; col motore giusto la stima è esatta e c'è anche il saldo."""
+    return studio.stima_esatta(carica(progetto), corpo.numeri)
+
+
+class FileCaricato(BaseModel):
+    nome: str
+    dati: str  # base64
+
+
+@app.post("/api/progetti/{progetto}/carica/{tipo}/{numero}")
+def carica_file(progetto: str, tipo: str, numero: int, corpo: FileCaricato):
+    """Una tavola o una clip fatta altrove (sul sito di Higgsfield, in ChatGPT...) per un'inquadratura."""
+    libero(progetto)
+    c, bibbia = cartella(progetto), carica(progetto)
+    numeri = [i["numero"] for i in bibbia.get("prompt", {}).get("inquadrature", [])]
+    estensione = Path(corpo.nome).suffix.lower()
+    ammesse = {"tavola": (".jpg", ".jpeg", ".png", ".webp"), "clip": (".mp4", ".mov", ".m4v", ".webm")}
+    if tipo not in ammesse or numero not in numeri:
+        raise HTTPException(404, "Inquadratura non trovata.")
+    if estensione not in ammesse[tipo]:
+        raise HTTPException(400, f"Per una {tipo} servono file {', '.join(ammesse[tipo])}.")
+    file = c / (f"storyboard_{numero:02d}.jpg" if tipo == "tavola" else f"clip_{numero:02d}.mp4")
+    file.write_bytes(base64.b64decode(corpo.dati.split(",", 1)[-1]))
+    if tipo == "clip":
+        # Con tutte le clip pronte il film si rimonta da solo.
+        tutte = [c / f"clip_{n:02d}.mp4" for n in numeri]
+        if all(f.exists() for f in tutte) and shutil.which("ffmpeg"):
+            studio.monta(tutte, c)
+    return dettaglio_progetto(progetto)
 
 
 @app.get("/api/lavori/{lavoro_id}")

@@ -122,12 +122,19 @@ Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg`, `con
 
 ## Motori video
 
-La generazione di storyboard e clip passa da `motori.py`. Oggi c'è **Higgsfield**:
+La generazione di storyboard e clip passa da `motori.py`. In Impostazioni → Video scegli uno di questi tre:
 
-1. Crea una chiave API su console.higgsfield.ai e incollala in Impostazioni.
-2. Scegli il modello video e quello per lo storyboard dai menu.
+**Higgsfield · abbonamento** (quello giusto se hai un piano su higgsfield.ai)
+1. Installa una volta il programma ufficiale: `npm install -g @higgsfield/cli`.
+2. In Impostazioni premi **Collegati** (oppure nel Terminale `higgsfield auth login`) ed entra col tuo account.
+3. Scegli modello video e modello per lo storyboard: il catalogo arriva dal tuo account, con formati e durate.
 
-Finché manca la chiave o il modello video, la versione da terminale resta in modalità prova e non consuma crediti.
+Usa i crediti del piano alla tariffa normale (le generazioni "illimitate" valgono solo sul sito). Prima di girare vedi i **crediti esatti** di ogni clip e il tuo **saldo**. Le foto dei personaggi caricate tra i materiali arrivano come riferimento ai modelli che le accettano (Seedance, Wan 3.0, Kling 4.0…).
+
+**Higgsfield · API**: con la chiave API e il credito prepagato in dollari della console di Higgsfield (prodotto separato dall'abbonamento).
+
+**A mano**: Troupe non genera niente da sé. In ogni inquadratura **copi il prompt**, generi dove vuoi (sul sito, dove valgono anche le generazioni illimitate del piano, o in ChatGPT) e **carichi la tavola o la clip** nell'inquadratura. Il bottone "Carica la tua clip" c'è anche con gli altri motori, per sostituire una clip con una fatta altrove.
+
 Al primo test reale prova un video corto (10 secondi = 2 clip), con le rigenerazioni a "Mai".
 
 **Aggiungere un altro motore** (Runway, Luma, fal.ai…): in `motori.py` si scrive una classe come `Higgsfield`, con chiavi, catalogo, `genera_video` e `genera_immagine`, e la si aggiunge a `MOTORI`. Il resto di Troupe, interfaccia compresa, la usa da solo.

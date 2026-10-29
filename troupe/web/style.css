@@ -468,6 +468,11 @@ select:disabled { cursor: progress; opacity: .6; }
 .segmenti span small { margin-left: 4px; }
 .fornitore { display: grid; gap: 20px; }
 #riepilogo-consumi:empty { display: none; }
+.stato-motore { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px 14px; border-radius: var(--raggio); background: var(--pannello-2); color: var(--tenue); font-size: 14px; }
+.stato-motore span { display: inline-flex; align-items: center; gap: 6px; }
+.stato-motore.ok span { color: var(--testo); }
+.stato-motore.ok .icona { color: var(--verde); }
+.stato-motore strong { font-weight: 600; }
 .consumi-testa { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 12px 24px; }
 .consumi-testa > div { display: grid; gap: 4px; max-width: 52ch; }
 .cifra-grande { font: 44px/1 var(--display); letter-spacing: .01em; }

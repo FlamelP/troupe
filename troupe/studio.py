@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 
 import consumi
-from motori import MOTORI
+from motori import MOTORI, motore_predefinito
 
 try:
     from dotenv import load_dotenv
@@ -58,7 +58,7 @@ def ricarica_impostazioni() -> None:
     CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
     OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL") or "gpt-5"
     # I nomi HIGGSFIELD_* sono quelli delle prime versioni: li leggiamo ancora se ci sono.
-    MOTORE_VIDEO = os.getenv("TROUPE_MOTORE_VIDEO") or "higgsfield"
+    MOTORE_VIDEO = os.getenv("TROUPE_MOTORE_VIDEO") or motore_predefinito()
     MODELLO_VIDEO = os.getenv("TROUPE_MODELLO_VIDEO") or os.getenv("HIGGSFIELD_VIDEO_MODEL") or ""
     MODELLO_IMMAGINI = os.getenv("TROUPE_MODELLO_IMMAGINI") or os.getenv("HIGGSFIELD_IMAGE_MODEL") or ""
     # Se il modello lo permette, la tavola dello storyboard diventa il primo fotogramma della clip.
@@ -507,10 +507,18 @@ def configurazione() -> dict:
         "motore_video": motore().id,
         "motore_nome": motore().nome,
         "video_collegato": video_collegato(),
+        "motore_manuale": motore().manuale,
         "modello_video": MODELLO_VIDEO,
         "modello_immagini": MODELLO_IMMAGINI,
         "ffmpeg": bool(shutil.which("ffmpeg")),
     }
+
+
+def riferimenti_visivi(bibbia: dict, cartella: Path, massimo: int = 4) -> list[Path]:
+    """Le foto di personaggi e prodotto caricate dal cliente, da passare ai modelli che le accettano."""
+    foto = [immagine_per_agenti(cartella, v) for v in bibbia.get("materiali", [])
+            if v["tipo"] == "immagine" and v["uso"] in ("personaggio", "prodotto")]
+    return [f for f in foto if f][:massimo]
 
 
 def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
@@ -527,7 +535,7 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
     for i in scelte(bibbia, numeri):
         log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
-        if motore().genera_immagine(MODELLO_IMMAGINI, i["prompt"], formato, file, log):
+        if motore().genera_immagine(MODELLO_IMMAGINI, i["prompt"], formato, file, log, riferimenti_visivi(bibbia, cartella)):
             log(f"   ✅ {file.name}")
     log(f"📁 Storyboard in {cartella}")
 
@@ -539,6 +547,20 @@ def stima_budget(bibbia: dict, numeri: list[int] | None = None) -> dict:
     return {"clip": len(inquadrature), "secondi": secondi, "crediti": crediti,
             "crediti_max": crediti * (1 + RITENTATIVI) if crediti else None, "ritentativi": RITENTATIVI,
             "crediti_per_secondo": CREDITI_PER_SECONDO or None}
+
+
+def stima_esatta(bibbia: dict, numeri: list[int] | None = None) -> dict:
+    """Come stima_budget, ma chiede al motore il costo di ogni clip (l'abbonamento Higgsfield lo sa dire)."""
+    base = stima_budget(bibbia, numeri)
+    formato = bibbia["brief"].get("formato", "16:9")
+    costi = [motore().stima_crediti(MODELLO_VIDEO, formato, int(i["durata_secondi"])) for i in scelte(bibbia, numeri)] if MODELLO_VIDEO else []
+    if costi and all(c is not None for c in costi):
+        crediti = round(sum(costi), 2)
+        base.update(crediti=crediti, crediti_max=round(crediti * (1 + RITENTATIVI), 2), esatta=True)
+    else:
+        base["esatta"] = False
+    base["saldo"] = motore().stato().get("saldo")
+    return base
 
 
 def budget_ok(bibbia: dict) -> bool:
@@ -592,7 +614,8 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
         for tentativo in range(1 + RITENTATIVI):
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             partenza = tavola if PARTI_DA_STORYBOARD and tavola.exists() else None
-            if not motore().genera_video(MODELLO_VIDEO, prompt, formato, int(i["durata_secondi"]), file, partenza, log):
+            if not motore().genera_video(MODELLO_VIDEO, prompt, formato, int(i["durata_secondi"]), file, partenza, log,
+                                         riferimenti_visivi(bibbia, cartella)):
                 break
             log(f"   ✅ {file.name}")
             if not qc_attivo:
