@@ -155,8 +155,8 @@ async function caricaStato() {
     c.ffmpeg ? "ffmpeg presente: controllo qualità e montaggio attivi" : "Installa ffmpeg (brew install ffmpeg) per controllo qualità e montaggio",
   ].join(" · ");
   caricaConsumi();
-  $("#modifica-agente").innerHTML = c.agenti.slice(1)
-    .map((a, n) => `<option value="${n}">${esc(a.nome)}</option>`).join("");
+  const voce = (valore, nome) => `<label><input type="radio" name="modifica-agente" value="${valore}" ${valore === -1 ? "checked" : ""}><span>${esc(nome)}</span></label>`;
+  $("#modifica-agente").innerHTML = voce(-1, "Decide il produttore") + c.agenti.slice(1).map((a, n) => voce(n, a.nome)).join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -488,6 +488,7 @@ function disegnaProcedura() {
       </form>
     </div>`;
   if (p === 1) $("#idea").focus();
+  if (p === 2) segnaSuggerimenti();
   if (p === 4 && procedura.domande === null && configurazione.cervello) caricaDomande();
 }
 
@@ -496,6 +497,16 @@ function passoIdea() {
     <h1 class="titolone">Raccontami la tua idea</h1>
     <p class="sottotitolo">Una frase o una pagina intera. La troupe parte da qui; tutto quello che non decidi tu lo decide lei.</p>
     <textarea id="idea" name="idea" aria-label="La tua idea" placeholder="Es. Un vecchio barista di Napoli apre il bar all'alba, e ogni mattina il primo cliente è un gatto che sembra capire tutto…">${esc(procedura.idea)}</textarea>`;
+}
+
+const STILI = ["Cinematografico realistico", "Spot pubblicitario patinato", "Documentario", "Animazione 3D", "Anime",
+  "Noir in bianco e nero", "Vintage anni '70", "Videoclip musicale", "Horror", "Fantasy", "Fantascienza", "Stop motion"];
+const TONI = ["Ironico", "Poetico", "Epico", "Drammatico", "Inquietante", "Emozionante", "Divertente", "Elegante"];
+
+/** Pulsanti di suggerimento sotto un campo: lo stile si sostituisce, i toni si sommano. */
+function suggerimenti(campo, voci) {
+  return `<div class="suggerimenti" role="group" aria-label="Suggerimenti">${voci.map((v) =>
+    `<button type="button" class="suggerimento" data-suggerisci="${campo}" data-valore="${esc(v)}">${esc(v)}</button>`).join("")}</div>`;
 }
 
 function passoFilm() {
@@ -521,15 +532,26 @@ function passoFilm() {
       <label class="campo">Parole ${scelta("parlato", [["Dialoghi"], ["Voce narrante"], ["Dialoghi e voce narrante"],
         ["Nessuna parola, solo immagini"]], "Decide lo sceneggiatore")}</label>
       <label class="campo">Lingua dei dialoghi <input name="lingua_dialoghi" value="${esc(i.lingua_dialoghi ?? "")}"></label>
-      <label class="campo">Stile visivo <input name="stile" list="stili" value="${esc(i.stile ?? "")}" placeholder="Es. cinematografico realistico"></label>
-      <label class="campo">Tono <input name="tono" list="toni" value="${esc(i.tono ?? "")}" placeholder="Es. ironico e poetico"></label>
+      <div class="campo largo"><label for="campo-stile">Stile visivo</label>
+        <input id="campo-stile" name="stile" value="${esc(i.stile ?? "")}" placeholder="Scrivi o scegli qui sotto" autocomplete="off">
+        ${suggerimenti("stile", STILI)}</div>
+      <div class="campo largo"><label for="campo-tono">Tono</label>
+        <input id="campo-tono" name="tono" value="${esc(i.tono ?? "")}" placeholder="Scrivi o scegli qui sotto (anche più di uno)" autocomplete="off">
+        ${suggerimenti("tono", TONI)}</div>
       <label class="campo largo">Note per la troupe
         <textarea name="note" rows="3" placeholder="Riferimenti, cose da evitare, obblighi (es. logo nell'ultima inquadratura)">${esc(i.note ?? "")}</textarea></label>
     </div>
-    <datalist id="stili">${["Cinematografico realistico", "Spot pubblicitario patinato", "Documentario", "Animazione 3D", "Anime",
-      "Noir in bianco e nero", "Vintage anni '70", "Videoclip musicale", "Horror", "Fantasy", "Fantascienza", "Stop motion"].map((s) => `<option>${s}</option>`).join("")}</datalist>
-    <datalist id="toni">${["Ironico", "Poetico", "Epico", "Drammatico", "Inquietante", "Emozionante", "Divertente", "Elegante"].map((s) => `<option>${s}</option>`).join("")}</datalist>`;
+`;
 }
+
+/** Evidenzia i suggerimenti già presenti nei campi. */
+function segnaSuggerimenti() {
+  for (const b of document.querySelectorAll("[data-suggerisci]")) {
+    const valori = $(`#campo-${b.dataset.suggerisci}`).value.split(",").map((v) => v.trim().toLowerCase());
+    b.setAttribute("aria-pressed", valori.includes(b.dataset.valore.toLowerCase()));
+  }
+}
+document.addEventListener("input", (e) => { if (["campo-stile", "campo-tono"].includes(e.target.id)) segnaSuggerimenti(); });
 
 function passoMateriali() {
   return `
@@ -1037,12 +1059,13 @@ async function avvia(percorso, corpo = {}) {
 
 function chiediModifica() {
   $("#modifica-nota").value = "";
+  $('input[name="modifica-agente"][value="-1"]').checked = true;
   $("#dialogo-modifica").showModal();
 }
 
 $("#dialogo-modifica").addEventListener("close", () => {
   if ($("#dialogo-modifica").returnValue === "ok") {
-    avvia("/modifica", { agente: Number($("#modifica-agente").value), nota: $("#modifica-nota").value });
+    avvia("/modifica", { agente: Number($('input[name="modifica-agente"]:checked')?.value ?? -1), nota: $("#modifica-nota").value });
   }
 });
 
@@ -1430,11 +1453,24 @@ document.addEventListener("submit", async (e) => {
 // ---------------------------------------------------------------------------
 
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-azione], [data-passo], [data-scheda], [data-togli], [data-tavola], [data-gira], [data-salva-prompt], [data-elimina-materiale], [data-cancella], [data-ricarica-modelli], [data-aggiorna-catalogo], [data-copia-prompt], [data-accedi-motore]");
+  const el = e.target.closest("[data-azione], [data-passo], [data-scheda], [data-togli], [data-tavola], [data-gira], [data-salva-prompt], [data-elimina-materiale], [data-cancella], [data-ricarica-modelli], [data-aggiorna-catalogo], [data-copia-prompt], [data-accedi-motore], [data-suggerisci]");
   if (!el || el.disabled) return;
   const d = el.dataset;
 
   if (d.passo) { raccogliPasso(); procedura.passo = Number(d.passo); return disegnaProcedura(); }
+  if (d.suggerisci) {
+    const campo = $(`#campo-${d.suggerisci}`);
+    const valori = campo.value.split(",").map((v) => v.trim()).filter(Boolean);
+    if (d.suggerisci === "tono") {
+      // i toni si sommano (e si tolgono ripremendo); lo stile si sostituisce
+      const i = valori.findIndex((v) => v.toLowerCase() === d.valore.toLowerCase());
+      i >= 0 ? valori.splice(i, 1) : valori.push(d.valore);
+      campo.value = valori.join(", ");
+    } else {
+      campo.value = d.valore;
+    }
+    return segnaSuggerimenti();
+  }
   if (d.scheda) { schedaScrittura = d.scheda; $("#fase").innerHTML = contenutoFase(); return $(`[data-scheda="${d.scheda}"]`)?.focus(); }
   if (d.togli) {
     const [chi, n] = d.togli.split(":");

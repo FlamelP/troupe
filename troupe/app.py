@@ -429,12 +429,19 @@ def crea_progetto(corpo: NuovoProgetto):
 
 @app.post("/api/progetti/{progetto}/modifica")
 def modifica(progetto: str, corpo: Modifica):
-    if not 0 <= corpo.agente < len(studio.AGENTI) or not corpo.nota.strip():
+    # agente -1: decide il produttore a chi affidare la modifica
+    if not -1 <= corpo.agente < len(studio.AGENTI) or not corpo.nota.strip():
         raise HTTPException(400, "Scegli un agente e scrivi cosa cambiare.")
     bibbia, c = carica(progetto), cartella(progetto)
 
     def lavoro_modifica(lavoro):
-        studio.lavora_troupe(bibbia, corpo.agente, corpo.nota, on_agente=lambda n: lavoro.update(agente=n + 1), cartella=c)
+        da = corpo.agente
+        if da < 0:
+            lavoro["agente"] = 0
+            studio.log("🎩 Il produttore legge la richiesta…")
+            da, motivo = studio.scegli_agente(corpo.nota, bibbia)
+            studio.log(f"🎩 La affida a: {studio.AGENTI[da]['nome']}. {motivo}")
+        studio.lavora_troupe(bibbia, da, corpo.nota, on_agente=lambda n: lavoro.update(agente=n + 1), cartella=c)
         studio.salva(bibbia, c)
 
     return avvia_lavoro("troupe", progetto, lavoro_modifica)

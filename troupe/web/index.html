@@ -65,13 +65,13 @@
   <dialog id="dialogo-modifica" class="dialogo">
     <form method="dialog">
       <h2 class="titoletto">Chiedi una modifica</h2>
-      <p class="sottotitolo">L'agente rifà la sua parte e chi viene dopo di lui nella catena si adegua.</p>
-      <label class="campo">A chi la chiedi?
-        <select id="modifica-agente"></select>
-      </label>
+      <p class="sottotitolo">Scrivi cosa vuoi cambiare: il produttore la affida all'agente giusto, che rifà la sua parte, e chi viene dopo si adegua.</p>
       <label class="campo">Cosa vuoi cambiare?
         <textarea id="modifica-nota" rows="4" placeholder="Es. più tensione nel finale, luce più fredda, il protagonista ha la barba nera…" required></textarea>
       </label>
+      <div class="campo"><span>Chi se ne occupa</span>
+        <div class="segmenti" id="modifica-agente" role="radiogroup" aria-label="Chi se ne occupa"></div>
+      </div>
       <div class="azioni-dialogo">
         <button class="btn" value="annulla" formnovalidate>Annulla</button>
         <button class="btn btn-primario" value="ok">Manda alla troupe</button>

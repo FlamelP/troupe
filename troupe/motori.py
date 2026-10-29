@@ -50,6 +50,30 @@ def durate_ammesse(campo: dict) -> list[int]:
     return []
 
 
+def limiti_riferimenti(regole: list[dict]) -> dict:
+    """Dalle regole del modello: quante foto di riferimento accetta e come convivono con la tavola di partenza.
+    "condivisi": la tavola conta nel massimo; "esclusivi": o la tavola o le foto."""
+    massimo, convivenza = None, "insieme"
+    for regola in regole:
+        cel = regola.get("cel", "")
+        trovato = re.search(r"size\(params\.image_references\)[^<]*?<=\s*(\d+)", cel)
+        if trovato and "video_references" not in cel.split("<=")[0]:
+            massimo = int(trovato.group(1))
+            if "start_image" in cel.split("<=")[0]:
+                convivenza = "condivisi"
+        if "start_image == null" in cel and "image_references" in cel and re.search(r"cannot be (combined|mixed)", regola.get("message", "")):
+            convivenza = "esclusivi"
+    return {"max_riferimenti": massimo, "con_partenza": convivenza}
+
+
+def scegli_modo(modi: list[str], partenza: bool, riferimenti: bool) -> str | None:
+    """Per i modelli con più modalità (Kling 4.0, Seedance 2.5): quella adatta a cosa gli passiamo."""
+    preferenze = (["image-to-video", "i2v"] if partenza and not riferimenti else
+                  ["reference-to-video", "omni_reference", "image-to-video"] if riferimenti or partenza else
+                  ["text-to-video", "t2v"])
+    return next((m for m in preferenze if m in modi), None)
+
+
 class Motore:
     id = ""
     nome = ""
@@ -334,6 +358,8 @@ class HiggsfieldAbbonamento(Motore):
                         "da_immagine": modello["job_type"] if "start_image" in parametri else None,
                         "campo_immagine": "start_image" if "start_image" in parametri else None,
                         "riferimenti": "image_references" in parametri,
+                        "modi": parametri.get("mode", {}).get("enum") or [],
+                        **limiti_riferimenti(modello.get("rules", [])),
                     })
                 catalogo[chiave] = sorted(voci, key=lambda m: m["nome"])
         return catalogo
@@ -410,21 +436,36 @@ class HiggsfieldAbbonamento(Motore):
     def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=()) -> bool:
         info = self.modello(id_modello)
         argomenti = ["--prompt", prompt, *self._parametri(info, formato, durata, log)]
-        if immagine and (not info or info["da_immagine"]):
+        partenza = immagine if immagine and (not info or info["da_immagine"]) else None
+        foto = self._foto_ammesse(info, riferimenti, bool(partenza))
+        if partenza:
             log("   🖼️  Parto dallo storyboard come primo fotogramma")
-            argomenti += ["--start-image", str(immagine)]
-        elif riferimenti and info and info["riferimenti"]:
-            log(f"   🧑 Passo {len(riferimenti)} foto di riferimento dei personaggi")
-            for foto in riferimenti:
-                argomenti += ["--image-references", str(foto)]
+            argomenti += ["--start-image", str(partenza)]
+        if foto:
+            log(f"   🧑 Passo {len(foto)} foto di riferimento dei personaggi")
+            for f in foto:
+                argomenti += ["--image-references", str(f)]
+        if info and info.get("modi") and (modo := scegli_modo(info["modi"], bool(partenza), bool(foto))):
+            argomenti += ["--mode", modo]
         return self._genera(id_modello, argomenti, file, log, attesa_max=20 * 60)
+
+    @staticmethod
+    def _foto_ammesse(info: dict | None, riferimenti, con_partenza: bool) -> list:
+        """Quante foto dei personaggi il modello accetta davvero, secondo le sue regole."""
+        if not riferimenti or not info or not info.get("riferimenti"):
+            return []
+        if con_partenza and info.get("con_partenza") == "esclusivi":
+            return []  # o la tavola o le foto: vince la tavola, che hai approvato
+        massimo = info.get("max_riferimenti")
+        if massimo is not None and con_partenza and info.get("con_partenza") == "condivisi":
+            massimo -= 1
+        return list(riferimenti)[:massimo] if massimo is not None else list(riferimenti)
 
     def genera_immagine(self, id_modello, prompt, formato, file, log=print, riferimenti=()) -> bool:
         info = self.modello(id_modello)
         argomenti = ["--prompt", prompt, *self._parametri(info, formato, None, log)]
-        if riferimenti and info and info["riferimenti"]:
-            for foto in riferimenti:
-                argomenti += ["--image-references", str(foto)]
+        for foto in self._foto_ammesse(info, riferimenti, False):
+            argomenti += ["--image-references", str(foto)]
         return self._genera(id_modello, argomenti, file, log, attesa_max=5 * 60)
 
 

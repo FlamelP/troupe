@@ -381,6 +381,24 @@ def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, car
             esegui_agente(agente, bibbia, f"Un collega ha appena applicato questa modifica: {nota}", cartella)
 
 
+def scegli_agente(nota: str, bibbia: dict) -> tuple[int, str]:
+    """Il produttore legge la richiesta di modifica e la affida al primo agente che deve rifare il lavoro."""
+    ruoli = "\n".join(f"- {a['chiave']}: {a['nome']}. {a['compito'].splitlines()[0]}" for a in AGENTI)
+    sistema = REGOLE_COMUNI + f"""
+Il tuo ruolo: Produttore. Il cliente chiede una modifica al film. Scegli l'agente che deve rifare il suo lavoro
+per primo: dopo di lui la catena si rifà da sola. Una modifica alla storia, alle azioni o alle scene va allo
+sceneggiatore; una alle battute al dialoghista; aspetto dei personaggi al casting; luoghi e costumi allo
+scenografo; inquadrature, durate e movimenti al regista; look e colori alla fotografia; luce alle luci;
+solo la formulazione dei prompt al prompt engineer. Nel dubbio, scegli il più a monte.
+AGENTI:
+{ruoli}
+Formato: {{"agente": "<chiave>", "motivo": "una frase per il cliente"}}"""
+    risposta = estrai_json(chiedi_al_modello(sistema, f"RICHIESTA: {nota}\n\nTITOLO: {bibbia.get('brief', {}).get('titolo', '')}"))
+    chiavi = [a["chiave"] for a in AGENTI]
+    indice = chiavi.index(risposta.get("agente")) if risposta.get("agente") in chiavi else 0
+    return indice, str(risposta.get("motivo", ""))
+
+
 def domande_produttore(idea: str, impostazioni: dict | None = None, materiali: list[dict] | None = None) -> list[str]:
     sistema = REGOLE_COMUNI + """
 Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero

@@ -152,7 +152,9 @@ select:disabled { cursor: progress; opacity: .6; }
   selectedcontent { display: flex; align-items: baseline; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
   select:open::picker-icon { rotate: 180deg; background: var(--giallo); }
   ::picker(select) {
-    margin-block: 6px; padding: 6px; max-height: min(360px, 60vh); overflow-y: auto;
+    /* sotto il campo; se non c'è spazio, sopra, senza mai coprirlo */
+    position-area: block-end span-inline-end; position-try-fallbacks: flip-block;
+    margin-block: 6px; padding: 6px; max-height: min(320px, 45vh); overflow-y: auto;
     background: var(--pannello-2); border: 1px solid var(--linea-forte); border-radius: 12px;
     box-shadow: 0 18px 40px -12px rgba(0, 0, 0, .75);
     opacity: 0; translate: 0 -4px;
@@ -185,6 +187,13 @@ select:disabled { cursor: progress; opacity: .6; }
 .segmenti span:hover { border-color: var(--linea-forte); }
 .segmenti input:checked + span { border-color: var(--giallo); background: var(--giallo-fondo); color: var(--giallo-testo); }
 .segmenti input:focus-visible + span { outline: 2px solid var(--giallo); outline-offset: 2px; }
+.suggerimenti { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.suggerimento {
+  font: 500 12px var(--corpo); color: var(--tenue); background: var(--pannello); border: 1px solid var(--linea);
+  border-radius: 99px; padding: 5px 10px; cursor: pointer; transition: border-color var(--rapido), color var(--rapido), background var(--rapido);
+}
+.suggerimento:hover { border-color: var(--linea-forte); color: var(--testo); }
+.suggerimento[aria-pressed="true"] { border-color: var(--giallo); background: var(--giallo-fondo); color: var(--giallo-testo); }
 .forma { display: inline-block; height: 13px; aspect-ratio: var(--r); max-width: 28px; border: 1.5px solid currentColor; border-radius: 2px; }
 
 .schede { display: flex; gap: 4px; border-bottom: 1px solid var(--linea); margin-bottom: 28px; overflow-x: auto; }
