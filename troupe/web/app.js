@@ -521,6 +521,11 @@ function suggerimenti(campo, voci) {
     `<button type="button" class="suggerimento" data-suggerisci="${campo}" data-valore="${esc(v)}">${esc(v)}</button>`).join("")}</div>`;
 }
 
+const TIPI_VIDEO = [
+  ["racconto", "Racconto con personaggi", "storia, protagonisti e dialoghi"],
+  ["reportage", "Reportage ritrovato", "luoghi impossibili ripresi come footage vero, senza dialoghi"],
+];
+
 function passoFilm() {
   const i = procedura.impostazioni;
   const scelta = (nome, opzioni, vuoto) => `<select name="${nome}"><option value="">${vuoto}</option>${opzioni
@@ -531,6 +536,12 @@ function passoFilm() {
     <h1 class="titolone">Il film</h1>
     <p class="sottotitolo">Fissa solo quello che ti sta a cuore. Durata e formato che scegli qui vengono sempre rispettati.</p>
     <div class="griglia-campi">
+      <div class="campo largo"><span>Tipo di video</span>
+        <div class="segmenti" role="radiogroup" aria-label="Tipo di video">
+          ${TIPI_VIDEO.map(([v, t, nota]) => `<label><input type="radio" name="tipo_video" value="${v}" ${(i.tipo_video || "racconto") === v ? "checked" : ""}>
+            <span>${t}<small class="aiuto">${nota}</small></span></label>`).join("")}
+        </div>
+      </div>
       <div class="campo largo"><span>Formato</span>
         <div class="segmenti" role="radiogroup" aria-label="Formato">
           ${formati.map(([v, t, r]) => `<label><input type="radio" name="formato" value="${v}" ${(i.formato ?? "") === v ? "checked" : ""}>
@@ -1078,7 +1089,7 @@ function faseMateriali() {
 function faseNote() {
   const b = film.bibbia;
   const elenco = (note) => note?.length ? `<ul class="note">${note.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<p class="vuoto">Nessuna nota.</p>`;
-  const nomi = { durata_secondi: "Durata (s)", formato: "Formato", piattaforma: "Piattaforma", parlato: "Parole", lingua_dialoghi: "Lingua",
+  const nomi = { tipo_video: "Tipo di video", durata_secondi: "Durata (s)", formato: "Formato", piattaforma: "Piattaforma", parlato: "Parole", lingua_dialoghi: "Lingua",
     stile: "Stile", tono: "Tono", note: "Note" };
   return `
     ${testaFase("Note della troupe", "Cosa hanno corretto i revisori e cosa avevi chiesto tu.")}

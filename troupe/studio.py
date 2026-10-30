@@ -170,6 +170,37 @@ Le "impostazioni" e i "materiali" nella bibbia vengono dal cliente: rispettali, 
 Se ricevi immagini allegate, sono materiali del cliente: usale come riferimento preciso.
 Scrivi i contenuti in italiano, tranne dove ti viene chiesto l'inglese."""
 
+# Tipi di video: regole che valgono per tutta la troupe. Il racconto con personaggi è il caso normale;
+# gli altri tipi aggirano i punti deboli dei modelli video (volti da tenere uguali, dialoghi, interazioni).
+TIPI_VIDEO = {
+    "racconto": ("Racconto con personaggi", ""),
+    "reportage": ("Reportage ritrovato", """TIPO DI VIDEO: REPORTAGE RITROVATO (found footage). Il video sembra materiale vero, girato
+da una squadra di esplorazione o da civili davanti a un luogo che non dovrebbe esistere: strutture colossali, rovine impossibili,
+fenomeni naturali enormi. Queste regole valgono più di ogni altra:
+- Il protagonista è il LUOGO. Nessun personaggio con nome, volto riconoscibile o primo piano: solo piccole figure lontane e tutte
+  uguali (es. una squadra in tute arancioni con casco), di spalle o in campo lungo, che danno la scala. Il casting descrive solo la
+  squadra come gruppo; niente protagonisti.
+- Niente dialoghi, niente labiale, niente voce narrante: i dialoghi sono una lista vuota. Si sente solo l'ambiente (vento, passi,
+  radio che gracchia, respiro, eco, scricchiolii).
+- Fotorealismo totale, look da camera vera: body-cam, drone, camera a mano, finestrino di un elicottero, teleobiettivo da lontano.
+  Lieve mosso, grana e luce naturale sono benvenuti. Mai stile illustrato, cartoon o fantasy patinato.
+- Ogni inquadratura sta in piedi da sola, una scena diversa per ognuna: un altro luogo o un altro punto di vista dello stesso
+  luogo. Nessun raccordo d'azione tra le clip.
+- Una sola azione semplice per clip: la squadra che cammina o sale, il drone che avanza o si alza, la camera che si alza e rivela la scala.
+- Il gancio è la rivelazione della scala nei primi 2 secondi.
+- La scala va misurata, non dichiarata: "enorme" o "un chilometro" i modelli lo ignorano. Scrivi confronti concreti, sia nel
+  primo_fotogramma sia nel prompt: ogni gradino alto come un palazzo di tre piani, le persone grandi come formiche sul bordo,
+  nuvole basse che passano a metà della struttura. Nel primo fotogramma le figure umane occupano meno di un ventesimo del quadro.
+- Movimento di camera deciso e visibile in 5 secondi (il drone sale di decine di metri, la camera a mano gira di 90 gradi):
+  le clip con camera quasi ferma sembrano foto."""),
+}
+
+
+def regole_tipo(bibbia_o_impostazioni: dict) -> str:
+    impostazioni = bibbia_o_impostazioni.get("impostazioni", bibbia_o_impostazioni) or {}
+    return TIPI_VIDEO.get(impostazioni.get("tipo_video") or "racconto", ("", ""))[1]
+
+
 # "sostituisce": chiavi della bibbia che l'agente può riscrivere (revisori come script doctor e continuity).
 AGENTI = [
     {
@@ -224,24 +255,53 @@ Formato: {"ambienti": [{"scena": 1, "ambiente_en": ""}],
     {
         "chiave": "regia",
         "nome": "Regista",
-        "compito": """Dividi il film in inquadrature da 5 a 10 secondi: è il limite dei modelli video.
-La somma delle durate deve rispettare la durata del brief. Una sola azione chiara per inquadratura:
-i modelli video sbagliano quando succedono troppe cose. Indica anche cosa recita il personaggio.
-Un solo ambiente e un movimento di camera semplice e fisicamente possibile per inquadratura: niente passaggi
-attraverso oblò, serrature o muri, niente cambi di luogo dentro la stessa clip (se servono, sono due inquadrature).
+        "compito": """Sei il regista: decidi COSA si vede in ogni inquadratura e COME la camera lo racconta.
+Dividi il film in inquadrature da 5 a 10 secondi (il limite dei modelli video); la somma rispetta la durata del brief.
+
+Prima l'arco del film, poi le singole inquadrature:
+- Gancio: la prima inquadratura ferma chi scorre il feed nei primi 2 secondi, con un'immagine mai vista o una domanda visiva.
+- Progressione: ogni inquadratura alza la posta (più vicino, più grande, più strano, più rischioso). Due inquadrature di fila
+  non hanno mai la stessa funzione né lo stesso piano.
+- Finale: l'ultima inquadratura è la rivelazione più forte, o una chiusura che lascia una domanda.
+
+Ogni inquadratura la progetti così:
+- "funzione": a cosa serve nel racconto (gancio, rivelazione, escalation, reazione, chiusura).
+- "inizio" e "fine": cosa si vede nel primo e nell'ultimo fotogramma (piano, punto di vista, dove sono i soggetti).
+  La clip è il viaggio tra questi due. In una rivelazione l'inizio NASCONDE ciò che la fine mostra.
+- "movimento_camera": UN movimento fisicamente possibile, deciso e misurabile, con direzione, distanza e velocità
+  (es. "il drone sale di 40 metri in 5 secondi inclinando la camera verso il basso", "carrello in avanti di 3 metri",
+  "panoramica lenta di 90° verso destra"). Il movimento serve a rivelare o ad avvicinare, mai a decorare.
+  Camera quasi ferma solo se la tensione lo richiede, e al massimo in un'inquadratura.
+- "riferimento_di_scala": cosa in quadro fa capire le dimensioni (una persona, un veicolo, una porta, alberi) e dove sta.
+  Meglio se in primo piano: quando la camera si muove crea parallasse e profondità.
+- "azione": UNA azione chiara del soggetto, con un verbo fisico. I modelli video sbagliano quando succedono più cose.
+- "recitazione": come si muove ed esprime chi è in scena.
+- "battuta": la battuta detta in questa inquadratura, se c'è.
+Un solo ambiente per inquadratura: niente passaggi attraverso oblò, serrature o muri, niente cambi di luogo dentro la stessa clip
+(se servono, sono due inquadrature). Evita ciò che i modelli video fanno male: mani che manipolano oggetti piccoli, folle di
+volti in primo piano, scritte, trasformazioni.
 Le battute devono starci tutte: si parla a circa 2,5 parole al secondo, più un secondo di respiro, quindi
 un'inquadratura con 15 parole dura almeno 7 secondi. Se una battuta non sta nella durata massima del modello,
 dividila tra inquadrature consecutive. Per far stare le battute puoi superare la durata del brief.
-Formato: {"inquadrature": [{"numero": 1, "scena": 1, "durata_secondi": 5, "piano": "",
-"movimento_camera": "", "azione": "", "recitazione": "", "battuta": ""}]}""",
+Formato: {"inquadrature": [{"numero": 1, "scena": 1, "durata_secondi": 5, "funzione": "", "piano": "", "inizio": "", "fine": "",
+"movimento_camera": "", "riferimento_di_scala": "", "azione": "", "recitazione": "", "battuta": ""}]}""",
     },
     {
         "chiave": "fotografia",
         "nome": "Direttore della fotografia",
         "vede": ["stile", "ambiente"],
-        "compito": """Definisci lo stile visivo del film, il color grading e, per ogni inquadratura, ottica e composizione.
-Formato: {"stile_generale": "", "palette": "", "pellicola_o_look": "", "color_grading": "",
-"inquadrature": [{"numero": 1, "ottica": "", "composizione": "", "profondita_di_campo": ""}]}""",
+        "compito": """Sei il direttore della fotografia: traduci le scelte del regista in immagini girate con una camera vera.
+Scegli il look del film pensando a una macchina reale, perché i modelli imitano bene le camere che conoscono
+(es. "ARRI Alexa, 35mm anamorfico", "drone DJI, 24mm", "body-cam GoPro grandangolare", "teleobiettivo 200mm compresso").
+Per ogni inquadratura decidi:
+- "camera_e_ottica": il corpo macchina o il dispositivo e la focale. Grandangolo vicino al soggetto per immersione e scala,
+  teleobiettivo da lontano per schiacciare i piani e rendere enormi gli sfondi.
+- "composizione": a strati, con primo piano, piano intermedio e fondo; dove sta il soggetto nel quadro (terzi, centro,
+  basso con molto cielo) e dove guarda. Il riferimento di scala del regista deve stare in quadro.
+- "profondita_di_campo": cosa è a fuoco e cosa no.
+Il color grading è uno solo per tutto il film. Niente aggettivi vuoti ("cinematico", "epico", "mozzafiato"): descrivi cosa si vede.
+Formato: {"stile_generale": "", "camera_di_riferimento": "", "palette": "", "pellicola_o_look": "", "color_grading": "",
+"inquadrature": [{"numero": 1, "camera_e_ottica": "", "composizione": "", "profondita_di_campo": ""}]}""",
     },
     {
         "chiave": "luci",
@@ -255,12 +315,20 @@ Formato: {"schema_generale": "", "inquadrature": [{"numero": 1, "luce": ""}]}"""
         "nome": "Prompt engineer",
         "vede": ["personaggio", "prodotto"],
         "compito": """Fondi tutto in UN prompt video per inquadratura, IN INGLESE, pronto per il modello video.
-La clip parte dalla tavola (il primo fotogramma), che fissa già volti, costumi, luogo e luce: il prompt video
-racconta solo cosa SUCCEDE, in quest'ordine: azione e recitazione; battuta; audio; movimento di camera.
+La clip parte dalla tavola (il primo fotogramma), che fissa già volti, costumi, luogo e luce: il prompt video racconta
+solo cosa SUCCEDE e come si muove la camera. Scrivilo in quest'ordine, con frasi brevi e concrete:
+1. Il tipo di ripresa, in poche parole (es. "Handheld body-cam footage", "Aerial drone shot, 24mm lens").
+2. Il movimento di camera del regista, con direzione, distanza e velocità, e cosa rivela alla fine
+   (es. "The drone rises 40 meters and slowly tilts down, revealing..."). Usa verbi di camera precisi: rises, descends,
+   pushes in, pulls back, tracks alongside, orbits, pans left, tilts up.
+3. L'azione del soggetto, con verbi fisici e il suo ritmo (slowly, suddenly, steadily).
+4. Uno o due movimenti secondari che rendono viva la scena (neve sollevata dal vento, polvere nella luce, un telo che sbatte).
+5. L'audio.
 Chiama i personaggi con la loro "descrizione_breve_en" del casting, MAI coi nomi: il modello video non sa chi sono.
 I nomi restano solo dentro le battute tra virgolette.
-Solo azioni fisicamente possibili per come sono messi i personaggi (chi ha i polsi legati non gesticola con le mani)
-e un solo movimento di camera semplice: niente passaggi attraverso muri, oblò o serrature, niente cambi di luogo.
+Solo azioni fisicamente possibili per come sono messi i personaggi (chi ha i polsi legati non gesticola con le mani).
+Niente aggettivi vuoti (epic, stunning, cinematic, breathtaking, majestic, immense): i modelli li ignorano. La grandezza si
+mostra con confronti concreti (steps as tall as a three-story building, people the size of ants on the rim).
 Massimo ~90 parole, MAI oltre 1200 caratteri: i modelli tagliano i prompt lunghi e perdono la fine.
 L'audio va sempre scritto. Con una battuta: "Only <chi> speaks, in <lingua>, slowly and clearly: «...». No other voices."
 Senza battute: "No dialogue, no voices, no singing: only ambient sound (...)". Niente musica, salvo richiesta del cliente.
@@ -268,13 +336,39 @@ Raccordi: se l'inquadratura dopo è nella stessa scena, questa clip finisce esat
 successiva (stesse posizioni, stessa luce, stesso stile): scrivi l'azione in modo che ci arrivi.
 Descrivi in positivo: i modelli ignorano i "no" sugli oggetti (invece di "no mast", scrivi cosa c'è al suo posto).
 Niente persone reali, marchi, scritte, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
-Per ogni inquadratura scrivi anche "primo_fotogramma", IN INGLESE: il prompt di UNA immagine ferma che è
-esattamente il primo fotogramma della clip (la clip parte da lì). Stessa inquadratura, ottica, luce e look del prompt;
-qui sì ogni personaggio in scena con la scheda visiva completa e il costume, nella posizione e nello stato
-di INIZIO azione (chi è in piedi, chi è legato e come, cosa tiene in mano). Niente movimento né cose che succedono dopo.
+Per ogni inquadratura scrivi anche "primo_fotogramma", IN INGLESE: il prompt di UNA immagine ferma che è esattamente
+l'"inizio" deciso dal regista (la clip parte da lì). Descrivila a strati: camera e ottica; primo piano; piano intermedio;
+fondo; luce; look. Metti in quadro il riferimento di scala con un confronto concreto. Ogni personaggio in scena con la
+scheda visiva completa e il costume, nella posizione e nello stato di INIZIO azione (chi è in piedi, chi è legato e come,
+cosa tiene in mano). Niente movimento né cose che succedono dopo: se la clip è una rivelazione, ciò che verrà rivelato
+qui è ancora fuori quadro o nascosto.
 Scrivi anche "suono", IN INGLESE: solo ambiente ed effetti dell'inquadratura per un generatore di suoni
 (es. "wind over clouds, creaking ship timbers, soft magical hum"), senza voci, parole né musica.
 Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "suono": ""}]}""",
+    },
+    {
+        "chiave": "supervisione",
+        "nome": "Supervisore alla regia",
+        "sostituisce": ["prompt"],
+        "facoltativo": True,  # arrivato dopo: i film fatti prima non lo aspettano
+        "compito": """Sei il supervisore alla regia: guardi ogni inquadratura come la vedrà il pubblico e come la capirà il modello
+video, e alzi il livello di quelle deboli. Le inquadrature le ha scritte un collega: cercane i difetti. Sii severo, il 5 è raro
+e vuol dire che non sapresti come migliorarla. Dai a ogni inquadratura un voto da 1 a 5 per ciascun controllo:
+1. Gancio: la prima inquadratura colpisce nei primi 2 secondi; le altre aggiungono qualcosa di nuovo.
+2. Movimento: la camera fa un movimento visibile in 5 secondi, con direzione e distanza, e serve a rivelare o avvicinare.
+3. Scala e profondità: c'è un riferimento di scala con un confronto concreto, e la composizione ha più piani.
+4. Chiarezza: una sola azione, leggibile al primo sguardo, con verbi fisici.
+5. Inizio e fine: il primo_fotogramma è davvero l'inizio del movimento (in una rivelazione nasconde ciò che si rivela).
+6. Varietà: piano e punto di vista diversi dall'inquadratura prima.
+7. Fattibilità: niente che i modelli video sbagliano (mani su oggetti piccoli, folle di volti, scritte, trasformazioni,
+   passaggi attraverso muri, cambi di luogo), niente aggettivi vuoti al posto delle descrizioni, e il prompt video non
+   ripete aspetto e costumi che la tavola fissa già: quelle parole tolgono spazio al movimento.
+Riscrivi prompt e primo_fotogramma delle inquadrature con almeno un voto sotto 4, finché sarebbero da 4 o 5. Lascia identiche
+le altre. Rispetta durate, battute, schede dei personaggi, regole di audio, i limiti di lunghezza del prompt engineer
+(prompt sotto i 1200 caratteri) e la lingua inglese dei prompt.
+Formato: {"note": ["cosa hai cambiato e perché, in italiano"],
+"valutazioni": [{"numero": 1, "voti": {"gancio": 4, "movimento": 3, "scala": 2, "chiarezza": 5, "inizio_fine": 4, "varieta": 5, "fattibilita": 4}, "riscritta": true}],
+"prompt": {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "suono": ""}]}}""",
     },
     {
         "chiave": "continuity",
@@ -282,10 +376,13 @@ Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "pri
         "sostituisce": ["prompt"],
         "compito": """Controlla i prompt finali uno dopo l'altro come se fossero già montati: stessi volti,
 stessi costumi, stessi oggetti, luce coerente con l'ora del giorno, raccordi di posizione e di direzione
-dello sguardo tra un'inquadratura e la successiva. Controlla che ogni prompt contenga la scheda visiva
-completa di chi compare e che ogni prompt abbia la durata decisa dal regista (può superare il brief per far stare le battute).
+dello sguardo tra un'inquadratura e la successiva. Controlla che ogni "primo_fotogramma" contenga la scheda visiva
+completa di chi compare (il prompt video no: l'aspetto lo fissa la tavola, lì basta la descrizione breve) e che ogni prompt
+abbia la durata decisa dal regista (può superare il brief per far stare le battute).
 Restituisci i prompt COMPLETI corretti (identici se vanno già bene), sempre IN INGLESE anche se li trovi
 in un'altra lingua, e le note (in italiano) sugli errori trovati.
+Correggi solo la coerenza: non togliere né ammorbidire i movimenti di camera, i riferimenti di scala e le rivelazioni
+decisi da regista e supervisore alla regia.
 Togli ogni nome proprio dei personaggi fuori dalle battute: al suo posto la "descrizione_breve_en" del casting.
 Correggi azioni o movimenti di camera impossibili (attraverso muri o oblò, cambi di luogo, gesti con le mani legate).
 Controlla anche che "primo_fotogramma" mostri l'inizio esatto della clip, con gli stessi personaggi e costumi,
@@ -391,14 +488,16 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | N
     if didascalie:
         messaggio += "\n\nIMMAGINI ALLEGATE DAL CLIENTE (nell'ordine):\n" + "\n".join(didascalie)
 
-    if agente["chiave"] in ("regia", "prompt", "continuity") and (vincoli := vincoli_video()):
+    if agente["chiave"] in ("regia", "prompt", "supervisione", "continuity") and (vincoli := vincoli_video()):
         messaggio += f"\n\n{vincoli}"
-    if agente["chiave"] in ("dialoghi", "script_doctor", "prompt", "continuity") and (lingua := lingua_film(bibbia)):
+    if agente["chiave"] in ("dialoghi", "script_doctor", "prompt", "supervisione", "continuity") and (lingua := lingua_film(bibbia)):
         messaggio += (f"\n\nLINGUA DEL FILM: {lingua}. Tutto il parlato (battute e voce narrante) è in {lingua} e solo in {lingua}: "
                       "nessuna parola in altre lingue, nessun sottotitolo.")
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
     sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
+    if regole := regole_tipo(bibbia):
+        sistema += f"\n\n{regole}"
     risultato = estrai_json(chiedi_al_modello(sistema, messaggio, immagini))
     if list(risultato) == [agente["chiave"]] and isinstance(risultato[agente["chiave"]], dict):
         risultato = risultato[agente["chiave"]]  # a volte il modello incarta la risposta: {"regia": {...}}
@@ -406,9 +505,9 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | N
         if chiave in risultato:
             bibbia[chiave] = risultato.pop(chiave)
     bibbia[agente["chiave"]] = risultato
-    if agente["chiave"] in ("regia", "prompt", "continuity"):
+    if agente["chiave"] in ("regia", "prompt", "supervisione", "continuity"):
         allunga_per_le_battute(bibbia)
-    if agente["chiave"] in ("prompt", "continuity"):
+    if agente["chiave"] in ("prompt", "supervisione", "continuity"):
         togli_nomi(bibbia)
 
 
@@ -527,6 +626,7 @@ def domande_produttore(idea: str, impostazioni: dict | None = None, materiali: l
 Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
 (durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Non chiedere ciò che il cliente
 ha già deciso nelle impostazioni. Se non manca niente, nessuna domanda. Formato: {"domande": ["..."]}"""
+    sistema += f"\n\n{regole_tipo(impostazioni or {})}"
     return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}")).get("domande", [])
 
 
@@ -537,6 +637,7 @@ Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se il cliente non ha ind
 scegli tu (default: 30 secondi, 16:9).
 Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9", "stile": "",
 "tono": "", "pubblico": "", "piattaforma": "", "lingua_dialoghi": "", "riferimenti_visivi": ""}"""
+    sistema += f"\n\n{regole_tipo(impostazioni or {})}"
     domande_e_risposte = "\n".join(f"D: {d}\nR: {r}" for d, r in risposte)
     messaggio = f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}\n\n{domande_e_risposte}"
     brief = estrai_json(chiedi_al_modello(sistema, messaggio))
@@ -1113,7 +1214,7 @@ def confronta(prima: dict, dopo: dict) -> dict:
 
 def primo_mancante(bibbia: dict) -> int | None:
     """Indice del primo agente che non ha ancora lavorato: None se il film è completo."""
-    return next((n for n, a in enumerate(AGENTI) if a["chiave"] not in bibbia), None)
+    return next((n for n, a in enumerate(AGENTI) if a["chiave"] not in bibbia and not a.get("facoltativo")), None)
 
 
 def segna_aggiornati(bibbia: dict, cartella: Path) -> None:
