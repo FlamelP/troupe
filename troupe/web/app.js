@@ -972,7 +972,8 @@ function inquadratura(i, modo) {
   const verticale = verticali();
   // fatte prima che il prompt cambiasse: si vedono ancora, ma non mostrano le modifiche
   const superata = film.superati?.includes(modo === "riprese" && clip ? `clip_${n}.mp4` : `storyboard_${n}.jpg`);
-  const esito = superata ? null : (film.controllo_qualita || []).filter((r) => r.inquadratura === i.numero).at(-1);
+  const controlli = modo === "riprese" ? film.controllo_qualita : film.controllo_tavole;
+  const esito = superata ? null : (controlli || []).filter((r) => r.inquadratura === i.numero).at(-1);
 
   const visivo = modo === "riprese" && clip
     ? `<video src="${media(`clip_${n}.mp4`)}" controls playsinline preload="metadata" ${tavola ? `poster="${media(`storyboard_${n}.jpg`)}"` : ""}></video><span class="stato-media">Clip</span>`
@@ -997,8 +998,8 @@ function inquadratura(i, modo) {
         <h3>Inquadratura ${i.numero}<small>scena ${esc(i.scena)} · ${esc(i.durata_secondi)}s · ${esc(i.piano)}</small></h3>
         <p class="azione-inq">${esc(i.azione)}</p>
         ${i.battuta ? `<p class="battuta-inq">“${esc(i.battuta)}”</p>` : ""}
-        ${modo === "riprese" && esito ? `<p class="qc ${esito.ok ? "approvata" : "bocciata"}">${icona(esito.ok ? "fatto" : "avviso", "piccola")}
-          ${esito.ok ? "Approvata dal controllo qualità" : `Bocciata: ${esc((esito.problemi || []).join("; "))}`}${esito.tentativo > 1 ? ` · tentativo ${esito.tentativo}` : ""}</p>` : ""}
+        ${esito && (modo === "riprese" ? clip : tavola) ? `<p class="qc ${esito.ok ? "approvata" : "bocciata"}">${icona(esito.ok ? "fatto" : "avviso", "piccola")}
+          ${esito.ok ? (modo === "riprese" ? "Approvata dal controllo qualità" : "Approvata dal controllo delle tavole") : `Bocciata: ${esc((esito.problemi || []).join("; "))}`}${esito.tentativo > 1 ? ` · tentativo ${esito.tentativo}` : ""}</p>` : ""}
         ${superata ? `<p class="qc bocciata">${icona("avviso", "piccola")} ${modo === "riprese" && clip ? "Clip girata" : "Tavola fatta"} col prompt vecchio: ${modo === "riprese" && clip ? "rigirala" : "rifalla"} per vedere le modifiche</p>` : ""}
         <div class="azioni-inq">${azioni}</div>
         <details>
@@ -1095,6 +1096,8 @@ function faseNote() {
     ${testaFase("Note della troupe", "Cosa hanno corretto i revisori e cosa avevi chiesto tu.")}
     <section class="blocco"><h3 class="titoletto">Script doctor</h3>${elenco(b.script_doctor?.note)}</section>
     <section class="blocco"><h3 class="titoletto">Continuity</h3>${elenco(b.continuity?.note)}</section>
+    <section class="blocco"><h3 class="titoletto">Controllo delle tavole</h3>
+      ${elenco((film.controllo_tavole || []).map((r) => `Tavola ${r.inquadratura}, tentativo ${r.tentativo}: ${r.ok ? "approvata" : "bocciata. " + (r.problemi || []).join("; ")}`))}</section>
     <section class="blocco"><h3 class="titoletto">Controllo qualità</h3>
       ${elenco((film.controllo_qualita || []).map((r) => `Inquadratura ${r.inquadratura}, tentativo ${r.tentativo}: ${r.ok ? "approvata" : "bocciata. " + (r.problemi || []).join("; ")}`))}</section>
     <section class="blocco"><h3 class="titoletto">La tua idea</h3><ul class="note"><li>${esc(b.idea)}</li></ul></section>
@@ -1400,6 +1403,7 @@ function gruppoVideo(campi) {
 function gruppoBudget(campi) {
   const per = Object.fromEntries(campi.map((c) => [c.chiave, c]));
   per.TROUPE_RITENTATIVI.valore ||= "1";
+  per.TROUPE_RITENTATIVI_TAVOLE.valore ||= "0";
   const crediti = per.TROUPE_CREDITI_PER_SECONDO;
   const stimaDalMotore = motori.find((m) => m.id === configurazione.motore_video)?.stima;
   return `
@@ -1410,6 +1414,7 @@ function gruppoBudget(campi) {
       <input ${stimaDalMotore ? "hidden" : ""} id="campo-${crediti.chiave}" name="${crediti.chiave}" type="number" inputmode="decimal" min="0" step="0.1" value="${esc(crediti.valore)}" placeholder="Es. 2">
       <span class="aiuto">${esc(crediti.aiuto)}</span>
     </div>
+    ${sceltaUnica(per.TROUPE_RITENTATIVI_TAVOLE, [["0", "Mai"], ["1", "1 volta"], ["2", "2 volte"], ["3", "3 volte"]])}
     ${sceltaUnica(per.TROUPE_RITENTATIVI, [["0", "Mai"], ["1", "1 volta"], ["2", "2 volte"], ["3", "3 volte"]])}`;
 }
 

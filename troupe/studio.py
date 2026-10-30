@@ -54,7 +54,7 @@ def log(messaggio: str) -> None:
 def ricarica_impostazioni() -> None:
     """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
     global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, MOTORE_VIDEO, MODELLO_VIDEO, MODELLO_IMMAGINI, PARTI_DA_STORYBOARD
-    global CREDITI_PER_SECONDO, RITENTATIVI, AUDIO_A_PARTE, QUALITA_VIDEO, MODELLO_LABIALE
+    global CREDITI_PER_SECONDO, RITENTATIVI, RITENTATIVI_TAVOLE, AUDIO_A_PARTE, QUALITA_VIDEO, MODELLO_LABIALE
     # "anthropic" o "openai"; vuoto = la prima che ha una chiave
     FORNITORE = (os.getenv("TROUPE_PROVIDER") or "").strip().lower()
     CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
@@ -67,6 +67,8 @@ def ricarica_impostazioni() -> None:
     PARTI_DA_STORYBOARD = (os.getenv("TROUPE_PARTI_DA_STORYBOARD") or "si") == "si"
     CREDITI_PER_SECONDO = float(os.getenv("TROUPE_CREDITI_PER_SECONDO") or os.getenv("HIGGSFIELD_CREDITI_PER_SECONDO") or 0)
     RITENTATIVI = int(os.getenv("TROUPE_RITENTATIVI") or 1)
+    # Una tavola sbagliata diventa una clip sbagliata: il controllo lo segnala prima di girare; rifarla da solo è facoltativo.
+    RITENTATIVI_TAVOLE = int(os.getenv("TROUPE_RITENTATIVI_TAVOLE") or 0)
     # "a-parte": clip mute, voci e suoni generati da soli e mixati al montaggio; "modello": l'audio del modello video
     AUDIO_A_PARTE = (os.getenv("TROUPE_AUDIO") or "a-parte") == "a-parte"
     QUALITA_VIDEO = os.getenv("TROUPE_QUALITA_VIDEO") or "pro"
@@ -188,9 +190,9 @@ fenomeni naturali enormi. Queste regole valgono più di ogni altra:
   luogo. Nessun raccordo d'azione tra le clip.
 - Una sola azione semplice per clip: la squadra che cammina o sale, il drone che avanza o si alza, la camera che si alza e rivela la scala.
 - Il gancio è la rivelazione della scala nei primi 2 secondi.
-- La scala va misurata, non dichiarata: "enorme" o "un chilometro" i modelli lo ignorano. Scrivi confronti concreti, sia nel
-  primo_fotogramma sia nel prompt: ogni gradino alto come un palazzo di tre piani, le persone grandi come formiche sul bordo,
-  nuvole basse che passano a metà della struttura. Nel primo fotogramma le figure umane occupano meno di un ventesimo del quadro.
+- La grandezza si ottiene con la composizione, non con le parole: "enorme", "un chilometro", "alto come un palazzo" i modelli
+  li ignorano. Camera molto lontana o molto in alto, le persone ridotte a puntini arancioni in un angolo del quadro, la
+  struttura che esce da tutti i bordi, nuvole o nebbia che ne tagliano una parte.
 - Movimento di camera deciso e visibile in 5 secondi (il drone sale di decine di metri, la camera a mano gira di 90 gradi):
   le clip con camera quasi ferma sembrano foto."""),
 }
@@ -278,8 +280,9 @@ Ogni inquadratura la progetti così:
 - "recitazione": come si muove ed esprime chi è in scena.
 - "battuta": la battuta detta in questa inquadratura, se c'è.
 Un solo ambiente per inquadratura: niente passaggi attraverso oblò, serrature o muri, niente cambi di luogo dentro la stessa clip
-(se servono, sono due inquadrature). Evita ciò che i modelli video fanno male: mani che manipolano oggetti piccoli, folle di
-volti in primo piano, scritte, trasformazioni.
+(se servono, sono due inquadrature). Evita ciò che i modelli video fanno male: mani che manipolano oggetti piccoli o fanno gesti fini (tirare una
+corda, sciogliere un nodo: si vedono appena), folle di volti in primo piano, scritte, trasformazioni. Se l'azione conta,
+falla con tutto il corpo (cadere, alzarsi, voltarsi, correre) e inquadrala abbastanza larga da leggerla.
 Le battute devono starci tutte: si parla a circa 2,5 parole al secondo, più un secondo di respiro, quindi
 un'inquadratura con 15 parole dura almeno 7 secondi. Se una battuta non sta nella durata massima del modello,
 dividila tra inquadrature consecutive. Per far stare le battute puoi superare la durata del brief.
@@ -327,8 +330,9 @@ solo cosa SUCCEDE e come si muove la camera. Scrivilo in quest'ordine, con frasi
 Chiama i personaggi con la loro "descrizione_breve_en" del casting, MAI coi nomi: il modello video non sa chi sono.
 I nomi restano solo dentro le battute tra virgolette.
 Solo azioni fisicamente possibili per come sono messi i personaggi (chi ha i polsi legati non gesticola con le mani).
-Niente aggettivi vuoti (epic, stunning, cinematic, breathtaking, majestic, immense): i modelli li ignorano. La grandezza si
-mostra con confronti concreti (steps as tall as a three-story building, people the size of ants on the rim).
+Niente aggettivi vuoti (epic, stunning, cinematic, breathtaking, majestic, immense) e niente misure (a kilometer wide,
+as tall as a building, 40 meters): i modelli ignorano gli uni e le altre. La grandezza la dà la tavola; nel prompt video
+la mostra il movimento (the camera keeps rising and the orange figures shrink to specks).
 Massimo ~90 parole, MAI oltre 1200 caratteri: i modelli tagliano i prompt lunghi e perdono la fine.
 L'audio va sempre scritto. Con una battuta: "Only <chi> speaks, in <lingua>, slowly and clearly: «...». No other voices."
 Senza battute: "No dialogue, no voices, no singing: only ambient sound (...)". Niente musica, salvo richiesta del cliente.
@@ -337,11 +341,25 @@ successiva (stesse posizioni, stessa luce, stesso stile): scrivi l'azione in mod
 Descrivi in positivo: i modelli ignorano i "no" sugli oggetti (invece di "no mast", scrivi cosa c'è al suo posto).
 Niente persone reali, marchi, scritte, violenza esplicita o contenuti che i filtri dei modelli bloccherebbero.
 Per ogni inquadratura scrivi anche "primo_fotogramma", IN INGLESE: il prompt di UNA immagine ferma che è esattamente
-l'"inizio" deciso dal regista (la clip parte da lì). Descrivila a strati: camera e ottica; primo piano; piano intermedio;
-fondo; luce; look. Metti in quadro il riferimento di scala con un confronto concreto. Ogni personaggio in scena con la
-scheda visiva completa e il costume, nella posizione e nello stato di INIZIO azione (chi è in piedi, chi è legato e come,
-cosa tiene in mano). Niente movimento né cose che succedono dopo: se la clip è una rivelazione, ciò che verrà rivelato
-qui è ancora fuori quadro o nascosto.
+l'"inizio" deciso dal regista (la clip parte da lì). I modelli di immagini sbagliano sempre le stesse cose; evitale così:
+- Punto di macchina per primo. La prima frase dice dove sta la camera, quanto è lontana e dove guarda ("Shot from far above,
+  camera pointing straight down", "Eye-level shot from the first step, looking across"): le prime parole pesano di più, e
+  senza questa frase il modello sceglie una vista obliqua qualsiasi. Poi cosa riempie il quadro, dal primo piano al fondo;
+  poi luce e look.
+- Grandezza con la composizione, mai con misure o paragoni ("a kilometer", "as tall as a three-story building",
+  "1/20 of the frame" vengono ignorati). Per far sembrare enorme qualcosa: camera molto lontana o molto in alto, le persone
+  ridotte a puntini in un angolo ("four tiny orange specks in the bottom-left corner"), la struttura che esce da tutti i
+  bordi, un oggetto noto accanto (una tenda, una motoslitta) visibilmente minuscolo. Le persone non stanno mai al centro
+  se devono sembrare piccole.
+- Rivelazioni: descrivi cosa riempie il quadro, così ciò che verrà rivelato semplicemente non c'è ("a wall of wind-scoured
+  ice fills the whole frame; a thin dark line runs along the bottom edge"). Mai nominarlo con una negazione: "the staircase
+  is not yet visible" fa comparire proprio la scalinata.
+- Direzione con la posizione nel quadro: in una discesa "the steps drop away toward the bottom of the frame into darkness,
+  daylight only at the top edge"; senza, il modello disegna spesso la scala che sale.
+- Composizione propria: non riprendere la disposizione di un'altra inquadratura, anche se è nella stessa scena.
+- La parte di composizione sta in ~80 parole; dopo vengono le schede dei personaggi.
+Ogni personaggio in scena con la scheda visiva completa e il costume, nella posizione e nello stato di INIZIO azione
+(chi è in piedi, chi è legato e come, cosa tiene in mano). Niente movimento né cose che succedono dopo.
 Scrivi anche "suono", IN INGLESE: solo ambiente ed effetti dell'inquadratura per un generatore di suoni
 (es. "wind over clouds, creaking ship timbers, soft magical hum"), senza voci, parole né musica.
 Formato: {"inquadrature": [{"numero": 1, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "suono": ""}]}""",
@@ -356,9 +374,11 @@ video, e alzi il livello di quelle deboli. Le inquadrature le ha scritte un coll
 e vuol dire che non sapresti come migliorarla. Dai a ogni inquadratura un voto da 1 a 5 per ciascun controllo:
 1. Gancio: la prima inquadratura colpisce nei primi 2 secondi; le altre aggiungono qualcosa di nuovo.
 2. Movimento: la camera fa un movimento visibile in 5 secondi, con direzione e distanza, e serve a rivelare o avvicinare.
-3. Scala e profondità: c'è un riferimento di scala con un confronto concreto, e la composizione ha più piani.
+3. Scala e profondità: c'è un riferimento di scala ottenuto con la composizione (distanza, persone come puntini in un
+   angolo, struttura che esce dai bordi), non con misure o paragoni scritti; la composizione ha più piani.
 4. Chiarezza: una sola azione, leggibile al primo sguardo, con verbi fisici.
-5. Inizio e fine: il primo_fotogramma è davvero l'inizio del movimento (in una rivelazione nasconde ciò che si rivela).
+5. Inizio e fine: il primo_fotogramma è davvero l'inizio del movimento, comincia col punto di macchina, e in una
+   rivelazione descrive cosa riempie il quadro senza nominare (nemmeno per negarlo) ciò che verrà rivelato.
 6. Varietà: piano e punto di vista diversi dall'inquadratura prima.
 7. Fattibilità: niente che i modelli video sbagliano (mani su oggetti piccoli, folle di volti, scritte, trasformazioni,
    passaggi attraverso muri, cambi di luogo), niente aggettivi vuoti al posto delle descrizioni, e il prompt video non
@@ -824,8 +844,11 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
         return 0
     formato = bibbia["brief"].get("formato", "16:9")
     fatte = 0
+    controllo_attivo = bool(shutil.which("ffmpeg"))
+    file_controllo = cartella / "controllo_tavole.json"
+    rifatte = {i["numero"] for i in scelte(bibbia, numeri)}
+    rapporto = [r for r in (json.loads(file_controllo.read_text()) if file_controllo.exists() else []) if r["inquadratura"] not in rifatte]
     for i in scelte(bibbia, numeri):
-        log(f"🖼️  Storyboard #{i['numero']}...")
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
         foto = riferimenti_visivi(bibbia, cartella, i["numero"])
         if foto:
@@ -834,13 +857,58 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
         if stile:
             log(f"   🎨 Stile preso dalla tavola {stile.name}")
             foto = [*foto, stile]
-        if motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato, bool(stile)), formato, file, log, foto):
+        for tentativo in range(1 + RITENTATIVI_TAVOLE):
+            log(f"🖼️  Storyboard #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
+            if not motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato, bool(stile)), formato, file, log, foto):
+                log(f"   ❌ Tavola #{i['numero']} non arrivata")
+                break
             log(f"   ✅ {file.name}")
-            fatte += 1
-        else:
-            log(f"   ❌ Tavola #{i['numero']} non arrivata")
+            fatte += tentativo == 0
+            if not controllo_attivo:
+                break
+            log("   🔍 Controllo della tavola...")
+            esito = controllo_tavola(file, i, bibbia)
+            rapporto.append({"inquadratura": i["numero"], "tentativo": tentativo + 1, **esito})
+            file_controllo.write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
+            if esito.get("ok"):
+                log("   👍 La tavola è quella che chiede la regia")
+                break
+            log("   👎 " + "; ".join(esito.get("problemi", [])))
+            if corretto := str(esito.get("primo_fotogramma_corretto") or ""):
+                # il primo fotogramma corretto resta nella bibbia: «Rifai la tavola» parte da quello
+                i["primo_fotogramma"] = corretto
+                salva(bibbia, cartella)
+                if tentativo == RITENTATIVI_TAVOLE:
+                    log("   ✏️  Ho corretto il primo fotogramma: rifai la tavola per vederlo, prima di girare la clip")
     log(f"📁 Storyboard: {fatte} tavole fatte")
     return fatte
+
+
+def controllo_tavola(tavola: Path, inquadratura: dict, bibbia: dict) -> dict:
+    """Guarda la tavola prima di girare: se non è l'inizio che il regista ha chiesto, la clip lo erediterà.
+    Restituisce l'esito e, se serve, un primo fotogramma riscritto per rifarla."""
+    regia = next((r for r in bibbia.get("regia", {}).get("inquadrature", []) if r["numero"] == inquadratura["numero"]), {})
+    richiesta = {k: regia.get(k) for k in ("funzione", "piano", "inizio", "movimento_camera", "riferimento_di_scala") if regia.get(k)}
+    sistema = f"""Sei il controllo delle tavole di una troupe che genera video con AI. Ricevi la tavola (l'immagine da cui partirà
+la clip), quello che il regista ha chiesto per l'inizio dell'inquadratura e il prompt usato per generarla.
+La clip anima solo ciò che la tavola mostra: una tavola sbagliata diventa una clip sbagliata. Controlla, in quest'ordine:
+1. Scala: i riferimenti di scala hanno le proporzioni richieste (es. figure minuscole rispetto alla struttura), non solo
+   gli oggetti giusti.
+2. Inizio: la tavola mostra l'INIZIO del movimento; in una rivelazione ciò che verrà rivelato non è già in vista.
+3. Piano e punto di vista: il piano, l'angolazione e la composizione sono quelli richiesti.
+4. Personaggi e luogo: quelli giusti, nello stato di inizio, con l'aspetto delle schede; niente scritte o artefatti.
+Boccia solo per difetti che peggiorano davvero la clip. Se la bocci, riscrivi il prompt dell'immagine (in inglese) per
+correggerli. I modelli di immagini ignorano misure e numeri ("a kilometer wide", "1/20 of the frame"): ottieni la scala
+con la composizione (camera molto lontana o molto in alto, teleobiettivo, figure ridotte a puntini in un angolo, la struttura
+che esce dai bordi del quadro, elementi noti accanto per confronto). Tieni lo stile e le schede dei personaggi.
+{regole_tipo(bibbia)}
+Rispondi SOLO con JSON: {{"ok": true, "problemi": [""], "primo_fotogramma_corretto": ""}}"""
+    messaggio = (f"RICHIESTA DEL REGISTA:\n{json.dumps(richiesta, ensure_ascii=False, indent=2)}\n\n"
+                 f"PROMPT DELLA TAVOLA:\n{inquadratura.get('primo_fotogramma') or inquadratura.get('prompt', '')}")
+    with tempfile.TemporaryDirectory() as tmp:
+        piccola = Path(tmp) / "tavola.jpg"  # le tavole pesano diversi MB: agli agenti basta una copia ridotta
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tavola), "-vf", "scale=-2:1024", str(piccola)], check=True)
+        return estrai_json(chiedi_al_modello(sistema, messaggio, [piccola]))
 
 
 def stima_budget(bibbia: dict, numeri: list[int] | None = None) -> dict:

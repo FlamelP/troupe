@@ -126,6 +126,8 @@ IMPOSTAZIONI = [
     ("Budget", "TROUPE_BUDGET_MENSILE", "Budget mensile per gli agenti", False,
      "Quanto vuoi spendere al mese in token di Claude o OpenAI. La percentuale in alto si calcola su questo."),
     ("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare."),
+    ("Budget", "TROUPE_RITENTATIVI_TAVOLE", "Rigenerazioni delle tavole", False,
+     "Quante volte rifare una tavola che non mostra l'inizio chiesto dal regista, prima di girare. Una tavola costa molto meno di una clip."),
     ("Budget", "TROUPE_RITENTATIVI", "Rigenerazioni del controllo qualità", False, "Quante volte rifare una clip bocciata."),
 ]
 NUMERICHE = {"TROUPE_CREDITI_PER_SECONDO": float}
@@ -137,6 +139,7 @@ SCELTE = {
     "TROUPE_QUALITA_VIDEO": ("std", "pro", "4k"),
     "TROUPE_AUDIO": ("a-parte", "modello"),
     "TROUPE_RITENTATIVI": ("0", "1", "2", "3"),
+    "TROUPE_RITENTATIVI_TAVOLE": ("0", "1", "2", "3"),
     "TROUPE_BUDGET_MENSILE": ("", "5", "10", "20", "50", "100", "200", "500"),
 }
 # Nomi delle prime versioni, letti se il nome nuovo non c'è.
@@ -378,7 +381,7 @@ def elenco_progetti():
 def dettaglio_progetto(progetto: str):
     c = cartella(progetto)
     bibbia = carica(progetto)
-    qc = c / "controllo_qualita.json"
+    qc, qt = c / "controllo_qualita.json", c / "controllo_tavole.json"
     materiali = []
     for voce in bibbia.get("materiali", []):
         anteprima = c / "materiali" / ".ai" / f"{Path(voce['file']).stem}.jpg"
@@ -392,6 +395,7 @@ def dettaglio_progetto(progetto: str):
         "file": sorted(f.name for f in c.iterdir() if f.suffix in (".mp4", ".jpg", ".md", ".mp3")),
         "superati": studio.superati(bibbia, c),
         "controllo_qualita": json.loads(qc.read_text()) if qc.exists() else [],
+        "controllo_tavole": json.loads(qt.read_text()) if qt.exists() else [],
         "budget": studio.stima_budget(bibbia),
         "lavoro": occupati.get(progetto),
         "da_completare": studio.primo_mancante(bibbia),
