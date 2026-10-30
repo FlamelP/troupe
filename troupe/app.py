@@ -120,6 +120,9 @@ IMPOSTAZIONI = [
     ("Video", "TROUPE_AUDIO", "Audio", False,
      "A parte: clip mute, voci ElevenLabs e suoni d'ambiente generati da soli e mixati al montaggio. "
      "Dal modello video: voci e suoni li inventa il modello insieme al video."),
+    ("Video", "TROUPE_MODELLO_LABIALE", "Modello per il labiale", False,
+     "Con l'audio a parte, le inquadrature con una battuta si girano con questo modello: riceve la voce e muove la bocca a tempo. "
+     "Costa più di una clip muta."),
     ("Budget", "TROUPE_BUDGET_MENSILE", "Budget mensile per gli agenti", False,
      "Quanto vuoi spendere al mese in token di Claude o OpenAI. La percentuale in alto si calcola su questo."),
     ("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", False, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare."),
@@ -198,8 +201,8 @@ def salva_impostazioni(corpo: NuoveImpostazioni):
             continue  # chiave segreta lasciata vuota: resta quella di prima
         if chiave in SCELTE and valore not in SCELTE[chiave]:
             raise HTTPException(400, f"«{etichetta}»: scegli una delle voci dell'elenco.")
-        if chiave in ("TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI") and valore and motore_id in MOTORI \
-                and not modello_valido(valore, motore_id, "video" if chiave == "TROUPE_MODELLO_VIDEO" else "immagini"):
+        if chiave in ("TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI", "TROUPE_MODELLO_LABIALE") and valore not in ("", "no") \
+                and motore_id in MOTORI and not modello_valido(valore, motore_id, "immagini" if chiave == "TROUPE_MODELLO_IMMAGINI" else "video"):
             raise HTTPException(400, f"«{etichetta}»: il modello non è nel catalogo di {MOTORI[motore_id].nome}.")
         if valore and chiave in NUMERICHE:
             try:

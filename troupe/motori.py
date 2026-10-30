@@ -117,10 +117,11 @@ class Motore:
 
     def genera_video(self, id_modello: str, prompt: str, formato: str, durata: int, file: Path,
                      immagine: Path | None = None, log=print, riferimenti: list[Path] = (), fine: Path | None = None,
-                     muto: bool = False, qualita: str = "") -> bool:
+                     muto: bool = False, qualita: str = "", voce: Path | None = None) -> bool:
         """`immagine`: la tavola come primo fotogramma; `fine`: l'ultimo fotogramma (la tavola dopo);
         `riferimenti`: foto di personaggi e prodotto; `muto`: senza audio (lo facciamo a parte);
-        `qualita`: std, pro o 4k, per i modelli che la offrono."""
+        `qualita`: std, pro o 4k, per i modelli che la offrono; `voce`: la battuta già registrata,
+        per i modelli che muovono la bocca a tempo (labiale)."""
         raise NotImplementedError
 
     def genera_immagine(self, id_modello: str, prompt: str, formato: str, file: Path, log=print,
@@ -270,7 +271,7 @@ class Higgsfield(Motore):
             argomenti["duration"] = piu_vicino(durata, info["durate"])
 
     def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
-                     muto=False, qualita="") -> bool:
+                     muto=False, qualita="", voce=None) -> bool:
         info = self.modello(id_modello)
         endpoint, argomenti = id_modello, {"prompt": prompt}
         if immagine and info and info["da_immagine"]:
@@ -375,6 +376,7 @@ class HiggsfieldAbbonamento(Motore):
                         # come si spegne il suono del modello, quando l'audio lo facciamo a parte
                         "suono": next((n for n in ("sound", "generate_audio") if n in parametri), None),
                         "riferimenti": "image_references" in parametri,
+                        "voce": "audio_references" in parametri,  # sa muovere la bocca su un audio dato
                         "modi": parametri.get("mode", {}).get("enum") or [],
                         **limiti_riferimenti(modello.get("rules", [])),
                     })
@@ -460,7 +462,7 @@ class HiggsfieldAbbonamento(Motore):
         return False
 
     def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
-                     muto=False, qualita="") -> bool:
+                     muto=False, qualita="", voce=None) -> bool:
         info = self.modello(id_modello)
         argomenti = ["--prompt", prompt, *self._parametri(info, formato, durata, log)]
         partenza = immagine if immagine and (not info or info["da_immagine"]) else None
@@ -479,6 +481,9 @@ class HiggsfieldAbbonamento(Motore):
             argomenti += ["--mode", modo]
         elif info and qualita and qualita in info.get("modi", []) and qualita not in self._qualita_negate:
             argomenti += ["--mode", qualita]  # Kling: std, pro, 4k
+        if voce and info and info.get("voce"):
+            log("   👄 Passo la voce al modello, così la bocca si muove a tempo")
+            argomenti += ["--audio-references", str(voce)]
         if muto and info and info.get("suono"):
             argomenti += [f"--{info['suono']}", "off" if info["suono"] == "sound" else "false"]
         self._ultimo_errore = ""
@@ -486,10 +491,13 @@ class HiggsfieldAbbonamento(Motore):
             return True
         # pro e 4k sono solo nei piani più alti: ripieghiamo sulla qualità base e non ci riproviamo
         if "--mode" in argomenti and "plan required" in self._ultimo_errore.lower():
-            HiggsfieldAbbonamento._qualita_negate.add(qualita)
-            log(f"   ↩️  La qualità {qualita} non è nel tuo piano Higgsfield: giro in qualità base")
+            log(f"   ↩️  Riprovo senza scegliere la qualità: forse {qualita} non è nel tuo piano Higgsfield")
             indice = argomenti.index("--mode")
-            return self._genera(id_modello, argomenti[:indice] + argomenti[indice + 2:], file, log, attesa_max=20 * 60)
+            if self._genera(id_modello, argomenti[:indice] + argomenti[indice + 2:], file, log, attesa_max=20 * 60):
+                HiggsfieldAbbonamento._qualita_negate.add(qualita)
+                return True
+        if "plan required" in self._ultimo_errore.lower():
+            log(f"   ℹ️  Il modello {info['nome'] if info else id_modello} non è nel tuo piano Higgsfield: scegline un altro nelle impostazioni")
         return False
 
     # --- Audio a parte: voci di ElevenLabs e suoni d'ambiente di Mirelo, dentro l'abbonamento ---

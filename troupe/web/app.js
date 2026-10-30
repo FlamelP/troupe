@@ -1380,6 +1380,7 @@ function gruppoVideo(campi) {
     </div>
     ${menuCatalogo(per.TROUPE_MODELLO_VIDEO)}
     ${menuCatalogo(per.TROUPE_MODELLO_IMMAGINI)}
+    ${menuCatalogo({ ...per.TROUPE_MODELLO_LABIALE, valore: per.TROUPE_MODELLO_LABIALE.valore || "seedance_2_0_mini" })}
     ${sceltaUnica(per.TROUPE_PARTI_DA_STORYBOARD, [["si", "Sì"], ["no", "No"]])}
     ${sceltaUnica(per.TROUPE_QUALITA_VIDEO, [["std", "Std", "la più economica"], ["pro", "Pro", "consigliata"], ["4k", "4K", "la più cara"]])}
     ${sceltaUnica(per.TROUPE_AUDIO, [["a-parte", "A parte", "voci e suoni veri, consigliato"], ["modello", "Dal modello video", "più veloce, audio scadente"]])}`;
@@ -1434,7 +1435,7 @@ let catalogo = null;
 const durateTesto = (d) => !d.length ? "" : d.length > 2 && d.at(-1) - d[0] === d.length - 1 ? `${d[0]}–${d.at(-1)} s` : `${d.join(" o ")} s`;
 
 /** Opzioni raggruppate per famiglia (Kling 3.0, Seedance 2.5...), con il valore salvato sempre presente. */
-function opzioniCatalogo(modelli, attuale, mostraDurate) {
+function opzioniCatalogo(modelli, attuale, mostraDurate, vuota = ["", "Da scegliere"]) {
   // "Kling 3.0 · Pro · Text to video" si raggruppa per famiglia; "Kling v3.0" (senza ·) per marca.
   const famiglie = {};
   for (const m of modelli) {
@@ -1445,8 +1446,8 @@ function opzioniCatalogo(modelli, attuale, mostraDurate) {
     (famiglie[gruppo] ||= []).push({ ...m, etichetta: m.nome });
   }
   const dettagli = (m) => [mostraDurate && durateTesto(m.durate), m.formati.filter((f) => /^\d/.test(f)).slice(0, 4).join(" ")].filter(Boolean).join(" · ");
-  return `<option value="" ${attuale ? "" : "selected"}><span>Da scegliere</span></option>`
-    + (attuale && !modelli.some((m) => m.id === attuale) ? `<option value="${esc(attuale)}"><span>${esc(attuale)}</span><small>non più in catalogo</small></option>` : "")
+  return `<option value="${vuota[0]}"><span>${esc(vuota[1])}</span></option>`
+    + (attuale && attuale !== vuota[0] && !modelli.some((m) => m.id === attuale) ? `<option value="${esc(attuale)}"><span>${esc(attuale)}</span><small>non più in catalogo</small></option>` : "")
     + Object.entries(famiglie).map(([famiglia, voci]) => `<optgroup label="${esc(famiglia)}">${voci.map((m) =>
       `<option value="${esc(m.id)}"><span>${esc(m.etichetta)}</span><small>${esc(dettagli(m))}</small></option>`).join("")}</optgroup>`).join("");
 }
@@ -1455,18 +1456,20 @@ async function caricaCatalogo(aggiorna = false) {
   const motore = $('input[name="TROUPE_MOTORE_VIDEO"]:checked')?.value;
   const stato = $("#stato-catalogo");
   if (!motore || !stato) return;
-  const menu = ["TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI"].map((k) => $(`#campo-${k}`));
+  const menu = ["TROUPE_MODELLO_VIDEO", "TROUPE_MODELLO_IMMAGINI", "TROUPE_MODELLO_LABIALE"].map((k) => $(`#campo-${k}`));
   menu.forEach((m) => (m.disabled = true));
   stato.textContent = aggiorna ? "Rileggo il catalogo dal motore…" : "Leggo il catalogo dei modelli…";
   try {
     catalogo = await api(`/api/motori/${motore}/modelli${aggiorna ? "?aggiorna=1" : ""}`);
-    const [video, immagini] = menu;
+    const [video, immagini, labiale] = menu;
     // "<button><selectedcontent>" mostra nel campo chiuso nome e dettagli del modello scelto.
     const testa = `<button type="button"><selectedcontent></selectedcontent></button>`;
     video.innerHTML = testa + opzioniCatalogo(catalogo.video, video.dataset.attuale, true);
     immagini.innerHTML = testa + opzioniCatalogo(catalogo.immagini, immagini.dataset.attuale, false);
     video.value = video.dataset.attuale;
     immagini.value = immagini.dataset.attuale;
+    labiale.innerHTML = testa + opzioniCatalogo(catalogo.video.filter((m) => m.voce), labiale.dataset.attuale, true, ["no", "Nessuno: voce sopra la clip"]);
+    labiale.value = labiale.dataset.attuale;
     const quando = new Date(catalogo.aggiornato * 1000).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     stato.textContent = `${catalogo.video.length} modelli video e ${catalogo.immagini.length} per le immagini · catalogo del ${quando}`;
   } catch (e) {
