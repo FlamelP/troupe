@@ -378,6 +378,7 @@ class HiggsfieldAbbonamento(Motore):
                         "riferimenti": "image_references" in parametri,
                         "voce": "audio_references" in parametri,  # sa muovere la bocca su un audio dato
                         "modi": parametri.get("mode", {}).get("enum") or [],
+                        "qualita": parametri.get("quality", {}).get("enum") or [],  # GPT Image: low...max
                         **limiti_riferimenti(modello.get("rules", [])),
                     })
                 catalogo[chiave] = sorted(voci, key=lambda m: m["nome"])
@@ -405,6 +406,9 @@ class HiggsfieldAbbonamento(Motore):
             argomenti += ["--aspect_ratio", scelto]
         if durata:
             argomenti += ["--duration", str(piu_vicino(durata, info["durate"]) if info and info["durate"] else durata)]
+        elif info and "high" in (info.get("qualita") or []):
+            # le tavole di GPT Image partono in qualità bassa: in alta seguono la composizione e restano economiche
+            argomenti += ["--quality", "high"]
         return argomenti
 
     def stima_crediti(self, id_modello, formato, durata) -> float | None:
