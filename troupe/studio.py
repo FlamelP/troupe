@@ -275,7 +275,10 @@ Ogni inquadratura la progetti così:
   "panoramica lenta di 90° verso destra"). Il movimento serve a rivelare o ad avvicinare, mai a decorare.
   Camera quasi ferma solo se la tensione lo richiede, e al massimo in un'inquadratura.
 - "riferimento_di_scala": cosa in quadro fa capire le dimensioni (una persona, un veicolo, una porta, alberi) e dove sta.
-  Meglio se in primo piano: quando la camera si muove crea parallasse e profondità.
+  Meglio se in primo piano: quando la camera si muove crea parallasse e profondità. Ogni inquadratura ne ha uno visibile
+  già nel primo fotogramma, anche le vedute dall'alto, i dettagli e le rivelazioni: "nessuno in quadro" non è un riferimento
+  (senza, una parete o una distesa di ghiaccio possono essere alte un metro o un chilometro). Se i personaggi non ci sono,
+  usa un oggetto noto (una tenda, un veicolo, una bandierina, delle impronte).
 - "azione": UNA azione chiara del soggetto, con un verbo fisico. I modelli video sbagliano quando succedono più cose.
 - "recitazione": come si muove ed esprime chi è in scena.
 - "battuta": la battuta detta in questa inquadratura, se c'è.
@@ -350,10 +353,15 @@ l'"inizio" deciso dal regista (la clip parte da lì). I modelli di immagini sbag
   "1/20 of the frame" vengono ignorati). Per far sembrare enorme qualcosa: camera molto lontana o molto in alto, le persone
   ridotte a puntini in un angolo ("four tiny orange specks in the bottom-left corner"), la struttura che esce da tutti i
   bordi, un oggetto noto accanto (una tenda, una motoslitta) visibilmente minuscolo. Le persone non stanno mai al centro
-  se devono sembrare piccole.
+  se devono sembrare piccole. Il riferimento di scala del regista è SEMPRE nel primo fotogramma, scritto con la sua
+  posizione nel quadro; anche in una veduta dall'alto camera abbastanza lontana da mostrarlo ("from high above, a single
+  tiny tent near the top-left corner of an endless ice plain"), mai un primo piano di superficie senza nulla di noto.
 - Rivelazioni: descrivi cosa riempie il quadro, così ciò che verrà rivelato semplicemente non c'è ("a wall of wind-scoured
   ice fills the whole frame; a thin dark line runs along the bottom edge"). Mai nominarlo con una negazione: "the staircase
-  is not yet visible" fa comparire proprio la scalinata.
+  is not yet visible" fa comparire proprio la scalinata. Chiudi il bordo dal lato in cui la camera si muoverà (panoramica
+  o rotazione a sinistra: bordo sinistro; tilt in alto: bordo superiore; carrello in avanti: tutti) dicendo cosa lo tocca
+  ("the wall runs past the left edge of the frame, no gap, no opening"); un bordo lasciato libero diventa uno spiraglio
+  sul segreto. Mai "almost", "nearly", "mostly" per ciò che copre: quel "quasi" il modello lo riempie col segreto.
 - Direzione con la posizione nel quadro: in una discesa "the steps drop away toward the bottom of the frame into darkness,
   daylight only at the top edge"; senza, il modello disegna spesso la scala che sale.
 - Composizione propria: non riprendere la disposizione di un'altra inquadratura, anche se è nella stessa scena.
@@ -376,9 +384,13 @@ e vuol dire che non sapresti come migliorarla. Dai a ogni inquadratura un voto d
 2. Movimento: la camera fa un movimento visibile in 5 secondi, con direzione e distanza, e serve a rivelare o avvicinare.
 3. Scala e profondità: c'è un riferimento di scala ottenuto con la composizione (distanza, persone come puntini in un
    angolo, struttura che esce dai bordi), non con misure o paragoni scritti; la composizione ha più piani.
+   Massimo 2 se il primo_fotogramma non ha nulla di dimensione nota (persona, veicolo, tenda...) in quadro, comprese
+   vedute dall'alto, dettagli e inquadrature "vuote": senza, la grandezza non si legge.
 4. Chiarezza: una sola azione, leggibile al primo sguardo, con verbi fisici.
 5. Inizio e fine: il primo_fotogramma è davvero l'inizio del movimento, comincia col punto di macchina, e in una
-   rivelazione descrive cosa riempie il quadro senza nominare (nemmeno per negarlo) ciò che verrà rivelato.
+   rivelazione descrive cosa riempie il quadro senza nominare (nemmeno per negarlo) ciò che verrà rivelato, e chiude il
+   bordo verso cui si muove la camera (rotazione a sinistra: il sinistro, e così via), dicendo cosa lo tocca, senza
+   aperture. Massimo 2 se quel bordo è lasciato libero o se ciò che copre lo fa "almost"/"nearly".
 6. Varietà: piano e punto di vista diversi dall'inquadratura prima.
 7. Fattibilità: niente che i modelli video sbagliano (mani su oggetti piccoli, folle di volti, scritte, trasformazioni,
    passaggi attraverso muri, cambi di luogo), niente aggettivi vuoti al posto delle descrizioni, e il prompt video non
@@ -402,7 +414,10 @@ abbia la durata decisa dal regista (può superare il brief per far stare le batt
 Restituisci i prompt COMPLETI corretti (identici se vanno già bene), sempre IN INGLESE anche se li trovi
 in un'altra lingua, e le note (in italiano) sugli errori trovati.
 Correggi solo la coerenza: non togliere né ammorbidire i movimenti di camera, i riferimenti di scala e le rivelazioni
-decisi da regista e supervisore alla regia.
+decisi da regista e supervisore alla regia. Le figure lontane, i veicoli o gli oggetti messi per dare la scala restano
+anche se la regia dice "nessuno in quadro" o "niente corpi": sono più importanti, senza di loro la grandezza non si legge.
+Non toccare la composizione dei primi fotogrammi (punto di vista, cosa riempie il quadro, bordi chiusi): aggiungi solo
+le schede dei personaggi che mancano, in fondo.
 Togli ogni nome proprio dei personaggi fuori dalle battute: al suo posto la "descrizione_breve_en" del casting.
 Correggi azioni o movimenti di camera impossibili (attraverso muri o oblò, cambi di luogo, gesti con le mani legate).
 Controlla anche che "primo_fotogramma" mostri l'inizio esatto della clip, con gli stessi personaggi e costumi,
@@ -893,14 +908,16 @@ def controllo_tavola(tavola: Path, inquadratura: dict, bibbia: dict) -> dict:
 la clip), quello che il regista ha chiesto per l'inizio dell'inquadratura e il prompt usato per generarla.
 La clip anima solo ciò che la tavola mostra: una tavola sbagliata diventa una clip sbagliata. Controlla, in quest'ordine:
 1. Scala: i riferimenti di scala hanno le proporzioni richieste (es. figure minuscole rispetto alla struttura), non solo
-   gli oggetti giusti.
-2. Inizio: la tavola mostra l'INIZIO del movimento; in una rivelazione ciò che verrà rivelato non è già in vista.
+   gli oggetti giusti. Senza nulla di dimensione nota in quadro la scala non si legge: è un difetto.
+2. Inizio: la tavola mostra l'INIZIO del movimento; in una rivelazione ciò che verrà rivelato non è già in vista,
+   nemmeno come spiraglio su un bordo.
 3. Piano e punto di vista: il piano, l'angolazione e la composizione sono quelli richiesti.
 4. Personaggi e luogo: quelli giusti, nello stato di inizio, con l'aspetto delle schede; niente scritte o artefatti.
 Boccia solo per difetti che peggiorano davvero la clip. Se la bocci, riscrivi il prompt dell'immagine (in inglese) per
 correggerli. I modelli di immagini ignorano misure e numeri ("a kilometer wide", "1/20 of the frame"): ottieni la scala
 con la composizione (camera molto lontana o molto in alto, teleobiettivo, figure ridotte a puntini in un angolo, la struttura
-che esce dai bordi del quadro, elementi noti accanto per confronto). Tieni lo stile e le schede dei personaggi.
+che esce dai bordi del quadro, elementi noti accanto per confronto). Per nascondere, di' cosa tocca ogni bordo da cui
+spunta il segreto ("the wall runs past the right edge, no gap"). Tieni lo stile e le schede dei personaggi.
 {regole_tipo(bibbia)}
 Rispondi SOLO con JSON: {{"ok": true, "problemi": [""], "primo_fotogramma_corretto": ""}}"""
     messaggio = (f"RICHIESTA DEL REGISTA:\n{json.dumps(richiesta, ensure_ascii=False, indent=2)}\n\n"
