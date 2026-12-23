@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-darwin x86_64-apple-darwin
       - run: cargo test --locked
       - run: mac/crea-app.sh --universale --dmg
       - name: Si apre e risponde
@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
       - run: cargo test --locked
       - run: cargo build --release --locked --features finestra
       - name: Si apre e risponde
@@ -84,7 +84,7 @@ jobs:
       BERSAGLIO: ${{ matrix.processore }}-unknown-linux-musl
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$BERSAGLIO"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown "$BERSAGLIO"
       - run: sudo apt-get update -q && sudo apt-get install -yq musl-tools
       - run: cargo test --locked
       # con musl non dipende dalle librerie del sistema: lo stesso file va su ogni distribuzione

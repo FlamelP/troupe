@@ -7,9 +7,10 @@
   <title>Troupe</title>
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="modulepreload" href="pagina.js">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2312463a'/><path d='M9 6v20' stroke='%23fff' stroke-width='4'/><path d='M16 6v13' stroke='%23f2b8a8' stroke-width='4'/><path d='M23 6v7' stroke='%23a9d3c4' stroke-width='4'/></svg>">
 </head>
-<body>
+<body hidden>
   <!-- Icone: un solo set a tratto, 1.75px -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
@@ -95,6 +96,15 @@
     </form>
   </dialog>
 
+  <dialog id="dialogo-tentativi" class="dialogo larga" aria-labelledby="tentativi-titolo">
+    <form method="dialog">
+      <h2 class="titoletto" id="tentativi-titolo"></h2>
+      <p class="sottotitolo">Il controllo sceglie quello coi difetti meno gravi. Se ne preferisci un altro, usalo.</p>
+      <div id="tentativi"></div>
+      <div class="azioni-dialogo"><button class="btn" value="chiudi">Chiudi</button></div>
+    </form>
+  </dialog>
+
   <dialog id="dialogo-domanda" class="dialogo">
     <form method="dialog">
       <h2 class="titoletto" id="domanda-titolo"></h2>
@@ -109,8 +119,12 @@
 
   <div id="avviso" class="avviso" role="status" hidden></div>
 
-  <script src="lingua.js"></script>
-  <script src="traduci.js"></script>
-  <script src="app.js"></script>
+  <!-- L'unico JavaScript scritto a mano: accende la pagina, che è in Rust (troupe-rs/pagina). -->
+  <script type="module">
+    import accendi, { parti, mancanti } from "./pagina.js";
+    const [, lingua] = await Promise.all([accendi({ module_or_path: "pagina_bg.wasm" }), fetch("lingua.json").then((r) => r.text())]);
+    window.mancanti = mancanti;
+    parti(lingua);
+  </script>
 </body>
 </html>

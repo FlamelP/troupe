@@ -95,7 +95,7 @@ pub fn configurazione() -> Value {
     let con_crediti = |r: &str| audio::scelto(r).is_some_and(|(x, m)| x.id == "higgsfield-abbonamento" && x.pronto(&m));
     json!({
         "cervello": fornitore_attivo().map(fornitori::nome), "fornitore": fornitore_attivo(),
-        "motore_video": m.id(), "motore_nome": m.nome(), "video_collegato": m.configurato(), "motore_manuale": m.manuale(),
+        "motore_video": m.id(), "motore_nome": m.nome(), "video_collegato": m.configurato(), "video_arriva": video_arriva(), "motore_manuale": m.manuale(),
         "motore_immagini": i.id(), "motore_immagini_nome": i.nome(), "immagini_collegate": i.configurato(), "motore_immagini_manuale": i.manuale(),
         "audio_a_parte": audio_a_parte(),
         "audio": {"voci": audio::attivo("voci"), "suoni": audio::attivo("suoni"), "musica": audio::attivo("musica")},
@@ -431,7 +431,7 @@ fn cambia_parola(testo: &str, parola: &str, con: &str) -> Option<String> {
 /// Gli agenti scappano spesso coi nomi dei personaggi, che il modello video non conosce: li sostituiamo con la descrizione
 /// breve. Le battute tra virgolette restano come sono.
 pub fn togli_nomi(bibbia: &mut Value) -> R<()> {
-    const CAMPI: [&str; 2] = ["prompt", "primo_fotogramma"];
+    const CAMPI: [&str; 3] = ["prompt", "primo_fotogramma", "ultimo_fotogramma"];
     let testi: String = dentro(bibbia, "prompt", "inquadrature").iter().flat_map(|i| CAMPI.map(|c| s(i, c))).collect::<Vec<_>>().join(" ");
     let mut parole: Vec<(String, Vec<String>)> = nomi_di(bibbia, "casting")
         .into_iter()
@@ -727,12 +727,59 @@ pub fn nome_tavola(numero: i64) -> String {
     format!("storyboard_{numero:02}.jpg")
 }
 
+/// Lo storyboard ha due vignette per inquadratura: dove parte la clip (la tavola) e dove arriva.
+pub fn nome_fine(numero: i64) -> String {
+    format!("fine_{numero:02}.jpg")
+}
+
 pub fn nome_clip(numero: i64) -> String {
     format!("clip_{numero:02}.mp4")
 }
 
 /// La tavola è il primo fotogramma della clip (il video parte da lì): non il momento clou, l'inizio.
-fn prompt_tavola(i: &Value, formato: &str, con_stile: bool, foto: &str) -> String {
+/// Come usare la tavola vicina: le tavole dello stesso luogo devono sembrare lo stesso posto visto da un altro punto.
+fn regola_legame(stesso_luogo: Option<bool>) -> String {
+    const LUOGO: &str = "It is the SAME physical place, moments apart, seen from a different camera position: keep the same materials and construction \
+                         (shape, size and color of every block, brick, step, wall and surface), the same weather, snow, fog and time of day, \
+                         and the same costumes, vehicles and props";
+    const STILE: &str = "Match exactly its rendering style, level of realism, color palette, textures and lighting quality, so the two frames look shot by the same camera";
+    let luogo = match stesso_luogo {
+        Some(true) => format!(" {LUOGO}."),
+        Some(false) => " It shows a different location: do not copy its place.".into(),
+        None => format!(" If the frame described below is set in that same location: {LUOGO}."),
+    };
+    format!(" Exception: the LAST reference image is a neighbouring frame of this same film. {STILE}.{luogo} \
+             This is a different shot: the camera has moved somewhere else. Take camera position, angle, distance, framing and where people stand only from the description below, \
+             never from that image. Repeating its composition is an error.")
+}
+
+/// Due inquadrature sono nello stesso luogo? Nei film scritti prima che lo scenografo desse un nome ai luoghi non si sa.
+fn stesso_luogo(bibbia: &Value, una: i64, altra: i64) -> Option<bool> {
+    let luogo = |numero: i64| {
+        let scena = &regia_di(bibbia, numero)["scena"];
+        dentro(bibbia, "art_department", "ambienti").iter().find(|a| a["scena"] == *scena).map(|a| st(a, "luogo").trim().to_lowercase()).filter(|l| !l.is_empty())
+    };
+    Some(luogo(una)? == luogo(altra)?)
+}
+
+/// La vignetta d'arrivo nasce da quella di partenza: stessa ripresa, qualche secondo dopo.
+fn regola_arrivo(secondi: i64) -> String {
+    format!(" Exception: the LAST reference image is the FIRST frame of this same shot. Draw the LAST frame of the shot, {secondi} seconds later, \
+             when the camera move and the action are complete. Same place, same construction and materials, same people, costumes, weather, light, \
+             rendering style and film look: it is one continuous take. What must change is what the description says: camera position, \
+             framing and where the subjects are. It must read clearly as a later moment, not as a copy of the reference.")
+}
+
+/// Cosa mostra la vignetta d'arrivo. I film scritti prima non ce l'hanno: si usa la «fine» decisa dal regista.
+fn descrivi_arrivo(i: &Value, regia: &Value) -> String {
+    let scritto = st(i, "ultimo_fotogramma");
+    if !scritto.is_empty() {
+        return scritto;
+    }
+    format!("the last frame of the shot described below, after the camera move is complete.\nWHAT IS IN FRAME AT THE END: {}\n\nSHOT: {}", st(regia, "fine"), st(i, "prompt"))
+}
+
+fn prompt_tavola(i: &Value, formato: &str, legame: &str, foto: &str) -> String {
     let mut regole = format!(
         "A single cinematic film still, {formato} frame: no collage, no split panels, no character sheet, no text, \
          no subtitles, no lettering, no names painted on objects, no signs. Reference images, if any, are only for the characters' faces, bodies and costumes: \
@@ -741,10 +788,9 @@ fn prompt_tavola(i: &Value, formato: &str, con_stile: bool, foto: &str) -> Strin
     if !foto.is_empty() {
         regole += &format!(" {foto}");
     }
-    if con_stile {
-        regole += " Exception: the LAST reference image is a frame from this same film. Match exactly its rendering style, \
-                   level of realism, color palette, textures and lighting quality, so the two frames look shot by the same camera; \
-                   do not copy its content or composition.";
+    regole += legame;
+    if let Some(arrivo) = i["arrivo"].as_str() {
+        return format!("{regole}\n\nFRAME: {arrivo}");
     }
     if vero(&i["primo_fotogramma"]) {
         return format!("{regole}\n\nFRAME: {}", st(i, "primo_fotogramma"));
@@ -762,29 +808,195 @@ fn formato_di(bibbia: &Value) -> String {
     if f.is_empty() { "16:9".into() } else { f }
 }
 
-/// Una tavola già fatta (e aggiornata) fissa il look delle altre: un film, non quattro. Si prende la più vicina,
-/// che di solito è della stessa scena: stessi personaggi e stessa luce aiutano il modello a copiarne lo stile.
-fn tavola_di_stile(bibbia: &Value, cartella: &Path, numero: i64, foto: usize) -> Option<PathBuf> {
+/// Una tavola già fatta (e aggiornata) lega le altre: un film, non quattro. Si prende la più vicina dello stesso luogo, meglio
+/// se viene prima. Quelle ancora da rifare in questo giro non contano: porterebbero avanti il look che si sta cambiando.
+fn tavola_vicina(bibbia: &Value, cartella: &Path, numero: i64, foto: usize, da_rifare: &[i64]) -> Option<(i64, PathBuf)> {
     let info = info_modello_immagini().filter(|i| vero(&i["riferimenti"]))?;
     if info["max_riferimenti"].as_i64().is_some_and(|m| foto as i64 + 1 > m) {
         return None;
     }
+    let scelta = la_piu_vicina(bibbia, cartella, numero, da_rifare)?;
+    Some((scelta, cartella.join(nome_tavola(scelta))))
+}
+
+fn la_piu_vicina(bibbia: &Value, cartella: &Path, numero: i64, da_rifare: &[i64]) -> Option<i64> {
     let vecchie = superati(bibbia, cartella);
     let numeri = dentro(bibbia, "prompt", "inquadrature").iter().map(|i| n(i, "numero"));
-    let fatte = numeri.filter(|x| *x != numero && cartella.join(nome_tavola(*x)).exists() && !vecchie.contains(&nome_tavola(*x)));
-    Some(cartella.join(nome_tavola(fatte.min_by_key(|x| ((x - numero).abs(), *x > numero))?)))
+    let fatte = numeri.filter(|x| *x != numero && !da_rifare.contains(x) && cartella.join(nome_tavola(*x)).exists() && !vecchie.contains(&nome_tavola(*x)));
+    fatte.min_by_key(|x| (stesso_luogo(bibbia, *x, numero) == Some(false), (x - numero).abs(), *x > numero))
 }
 
-/// Il rapporto dei controlli, senza le inquadrature che si stanno rifacendo.
-fn rapporto_senza(file: &Path, rifatte: &[Value]) -> Vec<Value> {
-    let vecchio = leggi_json(file).unwrap_or_default();
-    vecchio.as_array().into_iter().flatten().filter(|r| !rifatte.iter().any(|i| i["numero"] == r["inquadratura"])).cloned().collect()
+/// Quali vignette disegnare, in ordine di lettura: inizio e fine di ogni inquadratura. Con `mancanti` restano quelle già buone.
+pub fn vignette(bibbia: &Value, cartella: &Path, numeri: &[i64], parte: &str, mancanti: bool) -> Vec<(i64, bool)> {
+    let vecchie = superati(bibbia, cartella);
+    let buona = |nome: String| cartella.join(&nome).exists() && !vecchie.contains(&nome);
+    let mut v = vec![];
+    for i in scelte(bibbia, numeri) {
+        let x = n(&i, "numero");
+        let inizio = parte != "fine" && !(mancanti && buona(nome_tavola(x)));
+        // rifatto l'inizio, la fine di prima non è più la stessa ripresa
+        let fine = parte != "inizio" && (inizio || !(mancanti && buona(nome_fine(x))));
+        v.extend(inizio.then_some((x, false)).into_iter().chain(fine.then_some((x, true))));
+    }
+    v
 }
 
-fn nel_rapporto(rapporto: &mut Vec<Value>, file: &Path, mut voce: Value, esito: &Value) -> R<()> {
-    voce.as_object_mut().unwrap().extend(esito.as_object().cloned().unwrap_or_default());
+// --- I tentativi: nessuno si perde, e se il controllo li boccia tutti resta il meno peggio ----------------
+
+/// Di che cosa sono i tentativi: la vignetta di inizio, quella di fine o la clip di un'inquadratura.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pezzetto {
+    Inizio(i64),
+    Fine(i64),
+    Clip(i64),
+}
+
+impl Pezzetto {
+    pub fn numero(self) -> i64 {
+        let (Self::Inizio(x) | Self::Fine(x) | Self::Clip(x)) = self;
+        x
+    }
+
+    pub fn file(self) -> String {
+        match self {
+            Self::Inizio(x) => nome_tavola(x),
+            Self::Fine(x) => nome_fine(x),
+            Self::Clip(x) => nome_clip(x),
+        }
+    }
+
+    pub fn rapporto(self) -> &'static str {
+        if matches!(self, Self::Clip(_)) { "controllo_qualita.json" } else { "controllo_tavole.json" }
+    }
+
+    fn tentativo(self, quale: i64) -> String {
+        let file = self.file();
+        let (nome, est) = file.rsplit_once('.').unwrap();
+        format!("tentativi/{nome}_{quale}.{est}")
+    }
+
+    fn sua(self, voce: &Value) -> bool {
+        voce["inquadratura"] == self.numero() && (voce["parte"] == "fine") == matches!(self, Self::Fine(_))
+    }
+
+    /// Il campo del film col prompt di quel disegno. Quello della clip il controllo non lo cambia.
+    fn campo(self) -> Option<&'static str> {
+        match self {
+            Self::Inizio(_) => Some("primo_fotogramma"),
+            Self::Fine(_) => Some("ultimo_fotogramma"),
+            Self::Clip(_) => None,
+        }
+    }
+
+    fn prompt(self, bibbia: &Value) -> Value {
+        let i = dentro(bibbia, "prompt", "inquadrature").iter().find(|x| x["numero"] == self.numero());
+        self.campo().and_then(|c| i?.get(c)).cloned().unwrap_or("".into())
+    }
+}
+
+pub fn leggi_rapporto(cartella: &Path, che: Pezzetto) -> Vec<Value> {
+    leggi_json(&cartella.join(che.rapporto())).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+}
+
+fn scrivi_rapporto(cartella: &Path, che: Pezzetto, rapporto: &[Value]) -> R<()> {
+    scrivi_sicuro(&cartella.join(che.rapporto()), &json_bello(&json!(rapporto), 2))
+}
+
+/// Quello appena arrivato si mette da parte. Al primo se ne vanno quelli del giro di prima, col loro rapporto.
+fn conserva(cartella: &Path, che: Pezzetto, quale: i64, rapporto: &mut Vec<Value>) -> R<()> {
+    if quale == 1 {
+        dimentica(cartella, che);
+        rapporto.retain(|v| !che.sua(v));
+    }
+    std::fs::create_dir_all(cartella.join("tentativi"))?;
+    copia_con_data(&cartella.join(che.file()), &cartella.join(che.tentativo(quale)))
+}
+
+fn dimentica(cartella: &Path, che: Pezzetto) {
+    (1..).map(|q| cartella.join(che.tentativo(q))).take_while(|f| f.exists()).for_each(|f| via(&f));
+}
+
+/// La data dice se una tavola è più vecchia del suo prompt: la copia tiene quella dell'originale.
+fn copia_con_data(da: &Path, a: &Path) -> R<()> {
+    std::fs::copy(da, a)?;
+    std::fs::File::options().write(true).open(a)?.set_modified(da.metadata()?.modified()?)?;
+    Ok(())
+}
+
+fn segna_scelto(rapporto: &mut [Value], che: Pezzetto, quale: i64) {
+    for v in rapporto.iter_mut().filter(|v| che.sua(v)) {
+        v["scelto"] = (v["tentativo"] == quale).into();
+    }
+}
+
+/// Aggiunge al rapporto l'esito dell'ultimo arrivato, che per ora è quello che si vede.
+fn nel_rapporto(rapporto: &mut Vec<Value>, cartella: &Path, che: Pezzetto, quale: i64, prompt: Value, esito: &Value) -> R<()> {
+    let mut voce = json!({"inquadratura": che.numero(), "tentativo": quale, "prompt": prompt});
+    match che {
+        Pezzetto::Inizio(_) => voce["parte"] = "inizio".into(),
+        Pezzetto::Fine(_) => voce["parte"] = "fine".into(),
+        Pezzetto::Clip(_) => {}
+    }
+    for (k, v) in esito.as_object().into_iter().flatten() {
+        voce[k.as_str()] = v.clone();
+    }
     rapporto.push(voce);
-    scrivi_sicuro(file, &json_bello(&rapporto.clone().into(), 2))
+    segna_scelto(rapporto, che, quale);
+    scrivi_rapporto(cartella, che, rapporto)
+}
+
+/// Il tentativo coi difetti meno gravi; a pari merito l'ultimo, che nasce dal prompt corretto più volte.
+fn migliore(rapporto: &[Value], che: Pezzetto) -> Option<i64> {
+    let peso = |v: &Value| if vero(&v["ok"]) { -1.0 } else { v["gravita"].as_f64().or_else(|| v["gravita"].as_str()?.parse().ok()).unwrap_or(10.0).clamp(0.0, 10.0) };
+    rapporto.iter().filter(|v| che.sua(v)).min_by(|a, b| peso(a).total_cmp(&peso(b)).then(n(b, "tentativo").cmp(&n(a, "tentativo")))).map(|v| n(v, "tentativo"))
+}
+
+/// Mette nel film un altro tentativo, col prompt che l'ha disegnato: così la tavola e le sue parole restano d'accordo.
+pub fn usa_tentativo(bibbia: &mut Value, cartella: &Path, rapporto: &mut [Value], che: Pezzetto, quale: i64) -> R<()> {
+    let (da, a) = (cartella.join(che.tentativo(quale)), cartella.join(che.file()));
+    let Some(voce) = rapporto.iter().find(|v| che.sua(v) && v["tentativo"] == quale).filter(|_| da.exists()).cloned() else {
+        return Err(Errore::Http(404, "Questo tentativo non c'è più.".into()));
+    };
+    copia_con_data(&da, &a)?;
+    if let Some(campo) = che.campo() {
+        // se il prompt l'ha riscritto una persona dopo questi tentativi, resta il suo e la tavola risulta vecchia
+        let adesso = che.prompt(bibbia);
+        if rapporto.iter().any(|v| che.sua(v) && v["prompt"] == adesso) {
+            if let Some(i) = dentro_mut(bibbia, "prompt", "inquadrature").iter_mut().find(|x| x["numero"] == che.numero()).filter(|_| adesso != voce["prompt"]) {
+                i[campo] = voce["prompt"].clone();
+            }
+            salva(bibbia, cartella)?;
+            std::fs::File::options().write(true).open(&a)?.set_modified(std::time::SystemTime::now())?;
+        }
+    }
+    segna_scelto(rapporto, che, quale);
+    scrivi_rapporto(cartella, che, rapporto)
+}
+
+/// Finito il giro: se sono stati bocciati tutti, resta il migliore. Un tentativo solo è già il file del film.
+fn chiudi_tentativi(bibbia: &mut Value, cartella: &Path, rapporto: &mut [Value], che: Pezzetto, bocciati: bool) -> R<()> {
+    if !cartella.join(che.tentativo(2)).exists() {
+        dimentica(cartella, che);
+        if bocciati {
+            log("   ✋ Resta così: guardala tu, e rifalla solo se non ti convince");
+        }
+        return Ok(());
+    }
+    if let Some(quale) = migliore(rapporto, che).filter(|_| bocciati) {
+        usa_tentativo(bibbia, cartella, rapporto, che, quale)?;
+        log(format!("   ✋ Nessun tentativo passa il controllo: resta il {quale}, coi difetti meno gravi. Puoi sceglierne un altro"));
+    }
+    Ok(())
+}
+
+/// Un file messo a mano non è nessuno dei tentativi, e il controllo non l'ha visto.
+pub fn messo_a_mano(cartella: &Path, che: Pezzetto) -> R<()> {
+    let mut rapporto = leggi_rapporto(cartella, che);
+    if rapporto.iter().any(|v| che.sua(v)) {
+        segna_scelto(&mut rapporto, che, 0);
+        scrivi_rapporto(cartella, che, &rapporto)?;
+    }
+    Ok(())
 }
 
 fn problemi(esito: &Value) -> String {
@@ -795,41 +1007,63 @@ fn di_nuovo(tentativo: usize) -> String {
     if tentativo > 0 { format!(" (tentativo {})", tentativo + 1) } else { String::new() }
 }
 
-/// Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona.
-/// Restituisce quante tavole sono arrivate davvero.
-pub fn genera_storyboard(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<usize> {
+/// Due immagini per inquadratura, inizio e fine: costano molto meno di un video e mostrano subito se il film funziona.
+/// Restituisce quante vignette sono arrivate davvero.
+pub fn genera_storyboard(bibbia: &mut Value, cartella: &Path, da_fare: &[(i64, bool)]) -> R<usize> {
     let (motore, modello) = (motore_immagini(), modello_immagini());
     if !motore.configurato() || modello.is_empty() {
         log(format!("ℹ️  Per lo storyboard collega {} e scegli il modello per le immagini.", motore.nome()));
         return Ok(0);
     }
     let (formato, controllo_attivo, volte) = (formato_di(bibbia), ha_ffmpeg(), 1 + ritentativi_tavole());
-    let da_fare = scelte(bibbia, numeri);
-    let file_controllo = cartella.join("controllo_tavole.json");
-    let mut rapporto = rapporto_senza(&file_controllo, &da_fare);
-    let pezzi: Vec<Pezzo> = da_fare.iter().map(|i| (format!("Tavola {}", n(i, "numero")), format!("tavola|{}|{modello}|{}", motore.id(), env("TROUPE_LOCALE_RISOLUZIONE")))).collect();
-    let posti = info_modello_immagini().and_then(|i| i["max_riferimenti"].as_u64()).map_or(6, |p| p.min(6) as usize);
+    let mut rapporto = leggi_rapporto(cartella, Pezzetto::Inizio(0));
+    let nome = |numero: i64, arrivo: bool| format!("Tavola {numero}, {}", if arrivo { "fine" } else { "inizio" });
+    let pezzi: Vec<Pezzo> = da_fare.iter().map(|(x, arrivo)| (nome(*x, *arrivo), format!("tavola|{}|{modello}|{}", motore.id(), env("TROUPE_LOCALE_RISOLUZIONE")))).collect();
+    let info = info_modello_immagini();
+    let posti = info.as_ref().and_then(|i| i["max_riferimenti"].as_u64()).map_or(6, |p| p.min(6) as usize);
+    let usa_foto = info.is_some_and(|i| vero(&i["riferimenti"]));
     let mut fatte = 0;
-    for (quale, mut i) in da_fare.into_iter().enumerate() {
+    for (quale, &(numero, arrivo)) in da_fare.iter().enumerate() {
         tempi::segna(quale + 1, &pezzi);
-        let numero = n(&i, "numero");
-        let file = cartella.join(nome_tavola(numero));
+        let Some(mut i) = scelte(bibbia, &[numero]).into_iter().next() else { continue };
+        let (partenza, file) = (cartella.join(nome_tavola(numero)), cartella.join(if arrivo { nome_fine(numero) } else { nome_tavola(numero) }));
+        if arrivo && !partenza.exists() {
+            log(format!("   ❌ La fine dell'inquadratura {numero} si disegna dall'inizio, che non c'è"));
+            tempi::fallito();
+            continue;
+        }
+        let chiave = if arrivo { "ultimo_fotogramma" } else { "primo_fotogramma" };
+        if arrivo {
+            i["arrivo"] = descrivi_arrivo(&i, regia_di(bibbia, numero)).into();
+        }
         let ritratti = foto_di_scena(bibbia, cartella, numero, posti, true);
         let chi_sono = legenda(&ritratti);
         let mut foto: Vec<PathBuf> = ritratti.into_iter().map(|r| r.0).collect();
         if !foto.is_empty() {
             log(format!("   🧑 Foto di riferimento per questa inquadratura: {}", foto.len()));
         }
-        let stile = tavola_di_stile(bibbia, cartella, numero, foto.len());
-        if let Some(t) = &stile {
-            log(format!("   🎨 Stile preso dalla tavola {}", nome_file(t)));
-            foto.push(t.clone());
+        let mut legame = String::new();
+        let da_rifare: Vec<i64> = da_fare[quale..].iter().filter(|x| !x.1).map(|x| x.0).collect();
+        if arrivo && usa_foto {
+            foto.truncate(posti.saturating_sub(1));
+            foto.push(partenza);
+            legame = regola_arrivo(n(&i, "durata_secondi"));
+        } else if arrivo {
+            log("   ℹ️  Questo modello non guarda altre immagini: la fine può non somigliare all'inizio");
+        } else if let Some((vicina, file)) = tavola_vicina(bibbia, cartella, numero, foto.len(), &da_rifare) {
+            log(format!("   🎨 Collegata alla tavola {vicina}"));
+            legame = regola_legame(stesso_luogo(bibbia, vicina, numero));
+            foto.push(file);
         }
+        let mut segnalati: Vec<String> = vec![];
+        let che = if arrivo { Pezzetto::Fine(numero) } else { Pezzetto::Inizio(numero) };
+        let mut bocciati = false;
         for tentativo in 0..volte {
+            let quale = tentativo as i64 + 1;
             fermate::controlla()?;
             tempi::fa(if tentativo > 0 { format!("Rifaccio la tavola {numero}, tentativo {} di {volte}", tentativo + 1) } else { format!("Disegno la tavola {numero}") });
-            log(format!("🖼️  Storyboard #{numero}{}...", di_nuovo(tentativo)));
-            let prompt = prompt_tavola(&i, &formato, stile.is_some(), &chi_sono);
+            log(format!("🖼️  Storyboard #{numero}, {}{}...", if arrivo { "fine" } else { "inizio" }, di_nuovo(tentativo)));
+            let prompt = prompt_tavola(&i, &formato, &legame, &chi_sono);
             if !motore.genera_immagine(&Disegno { modello: &modello, prompt: &prompt, formato: &formato, riferimenti: foto.clone() }, &file)? {
                 log(format!("   ❌ Tavola #{numero} non arrivata"));
                 tempi::fallito();
@@ -837,55 +1071,75 @@ pub fn genera_storyboard(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) ->
             }
             log(format!("   ✅ {}", nome_file(&file)));
             fatte += (tentativo == 0) as usize;
+            conserva(cartella, che, quale, &mut rapporto)?;
             if !controllo_attivo {
                 break;
             }
             log("   🔍 Controllo della tavola...");
             tempi::fa(format!("Controllo la tavola {numero}"));
-            let esito = match controllo_tavola(&file, &i, bibbia) {
+            let esito = match controllo_tavola(&file, &i, bibbia, &segnalati) {
                 Err(Errore::SenzaVista(e)) => {
                     log(format!("   🙈 {e}: la tavola controllala tu"));
+                    bocciati = false;
                     break;
                 }
                 altro => altro?,
             };
-            nel_rapporto(&mut rapporto, &file_controllo, json!({"inquadratura": numero, "tentativo": tentativo + 1}), &esito)?;
-            if vero(&esito["ok"]) {
+            nel_rapporto(&mut rapporto, cartella, che, quale, che.prompt(bibbia), &esito)?;
+            bocciati = !vero(&esito["ok"]);
+            if !bocciati {
                 log("   👍 La tavola è quella che chiede la regia");
                 break;
             }
             log(format!("   👎 {}", problemi(&esito)));
+            // finiti i tentativi il prompt resta quello della tavola che si vede: decide chi guarda, non il controllo
+            if tentativo + 1 == volte {
+                tempi::bocciato();
+                break;
+            }
+            segnalati.push(problemi(&esito));
             let corretto = st(&esito, "primo_fotogramma_corretto");
             if !corretto.is_empty() {
-                // il primo fotogramma corretto resta nella bibbia: «Rifai la tavola» parte da quello
-                i["primo_fotogramma"] = corretto.clone().into();
+                i[if arrivo { "arrivo" } else { chiave }] = corretto.clone().into();
                 if let Some(nella_bibbia) = dentro_mut(bibbia, "prompt", "inquadrature").iter_mut().find(|x| x["numero"] == i["numero"]) {
-                    nella_bibbia["primo_fotogramma"] = corretto.into();
+                    nella_bibbia[chiave] = corretto.into();
                 }
-                salva(bibbia, cartella)?;
-                if tentativo + 1 == volte {
-                    log("   ✏️  Ho corretto il primo fotogramma: rifai la tavola per vederlo, prima di girare la clip");
-                }
+                salva(bibbia, cartella)?; // prima di ridisegnarla: così la tavola nuova risulta fatta con questo prompt
             }
         }
+        chiudi_tentativi(bibbia, cartella, &mut rapporto, che, bocciati)?;
     }
-    log(format!("📁 Storyboard: {fatte} tavole fatte"));
+    log(format!("📁 Storyboard: {fatte} vignette fatte"));
     Ok(fatte)
 }
 
-/// Guarda la tavola prima di girare: se non è l'inizio che il regista ha chiesto, la clip lo erediterà.
+/// Guarda la tavola prima di girare: se è proprio sbagliata, la clip lo erediterà.
 /// Restituisce l'esito e, se serve, un primo fotogramma riscritto per rifarla.
-fn controllo_tavola(tavola: &Path, i: &Value, bibbia: &Value) -> R<Value> {
+fn controllo_tavola(tavola: &Path, i: &Value, bibbia: &Value, segnalati: &[String]) -> R<Value> {
     let regia = regia_di(bibbia, n(i, "numero"));
-    let campi = ["funzione", "piano", "inizio", "movimento_camera", "riferimento_di_scala"];
+    // niente movimento né regole del tipo di video: farebbero giudicare a un'immagine ferma quello che succede dopo
+    let arrivo = i["arrivo"].as_str();
+    let campi: &[&str] = if arrivo.is_some() { &["fine"] } else { &["inizio", "piano"] };
     let richiesta: serde_json::Map<String, Value> = campi.iter().filter(|c| vero(&regia[**c])).map(|c| (c.to_string(), regia[*c].clone())).collect();
-    let sistema: Vec<String> = [istruzioni::testo("controllo_tavole"), regole_tipo(bibbia), istruzioni::fisso("controllo_tavole").into()].into_iter().filter(|t| !t.is_empty()).collect();
-    let prompt = if vero(&i["primo_fotogramma"]) { st(i, "primo_fotogramma") } else { st(i, "prompt") };
-    let messaggio = format!("RICHIESTA DEL REGISTA:\n{}\n\nPROMPT DELLA TAVOLA:\n{prompt}", json_testo(&richiesta.into()));
+    let sistema = istruzioni::completa("controllo_tavole");
+    let prompt = match arrivo {
+        Some(a) => a.to_string(),
+        None if vero(&i["primo_fotogramma"]) => st(i, "primo_fotogramma"),
+        None => st(i, "prompt"),
+    };
+    let mut messaggio = format!("RICHIESTA DEL REGISTA:\n{}\n\nPROMPT DELLA TAVOLA:\n{prompt}", json_testo(&richiesta.into()));
+    if !segnalati.is_empty() {
+        messaggio += &format!("\n\nDIFETTI DEI TENTATIVI PRECEDENTI, che questa tavola doveva risolvere:\n- {}", segnalati.join("\n- "));
+    }
     let tmp = Provvisoria::nuova(&std::env::temp_dir(), "troupe-")?;
     let piccola = tmp.0.join("tavola.jpg"); // le tavole pesano diversi MB: agli agenti basta una copia ridotta
     ffmpeg(["-i".as_ref(), tavola.as_os_str(), "-vf".as_ref(), "scale=-2:1024".as_ref(), piccola.as_os_str()])?;
-    chiedi_json(&(sistema.join("\n") + &lingue::regola(&bibbia["impostazioni"])), &messaggio, &[piccola])
+    let mut esito = chiedi_json(&(sistema + &lingue::regola(&bibbia["impostazioni"])), &messaggio, &[piccola])?;
+    // una bocciatura senza un difetto non dice cosa correggere: vale come approvata
+    if !vero(&esito["ok"]) && problemi(&esito).trim().is_empty() {
+        esito["ok"] = true.into();
+    }
+    Ok(esito)
 }
 
 // --- Quanto costa -----------------------------------------------------------------------------------------
@@ -1321,6 +1575,21 @@ pub fn doppia(bibbia: &mut Value, cartella: &Path, lingua: &str) -> R<usize> {
 
 const LIMITE_PROMPT: usize = 1500; // Kling taglia oltre i 2500 caratteri: teniamo margine
 
+/// Dove deve arrivare la clip: sulla sua vignetta di fine; senza, sull'inizio di quella dopo se la scena è la stessa.
+fn arrivo_clip(bibbia: &Value, cartella: &Path, numero: i64) -> Option<PathBuf> {
+    let nome = nome_fine(numero);
+    let sua = cartella.join(&nome);
+    if parti_da_storyboard() && sua.exists() && !superati(bibbia, cartella).contains(&nome) {
+        return Some(sua);
+    }
+    tavola_dopo(bibbia, cartella, numero)
+}
+
+/// Il modello video sa finire su un'immagine data?
+pub fn video_arriva() -> bool {
+    info_modello_video().is_some_and(|i| vero(&i["fine"]))
+}
+
 /// Se l'inquadratura dopo è nella stessa scena, la clip finisce sulla sua tavola: niente salti tra una e l'altra.
 fn tavola_dopo(bibbia: &Value, cartella: &Path, numero: i64) -> Option<PathBuf> {
     // l'ordine è questo: una aggiunta dopo ha un numero più alto
@@ -1394,8 +1663,7 @@ pub fn genera_video(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<us
     if !qc_attivo {
         log("ℹ️  Senza ffmpeg salto il controllo qualità: installalo per averlo.");
     }
-    let file_qc = cartella.join("controllo_qualita.json");
-    let mut rapporto = rapporto_senza(&file_qc, &inquadrature);
+    let mut rapporto = leggi_rapporto(cartella, Pezzetto::Clip(0));
     let pezzi: Vec<Pezzo> = inquadrature
         .iter()
         .map(|i| (format!("Clip {}", n(i, "numero")), format!("clip|{}|{scelto}|{qualita}|{}|{}s", motore.id(), env("TROUPE_LOCALE_RISOLUZIONE"), parola(&i["durata_secondi"]))))
@@ -1407,11 +1675,18 @@ pub fn genera_video(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<us
         let numero = n(i, "numero");
         let (file, tavola) = (cartella.join(nome_clip(numero)), cartella.join(nome_tavola(numero)));
         let da_tavola = parti_da_storyboard() && tavola.exists();
+        let arrivo = if da_tavola { arrivo_clip(bibbia, cartella, numero) } else { None };
+        if arrivo.is_some() && !video_arriva() {
+            log("   ℹ️  Questo modello video parte dalla prima vignetta, ma non sa arrivare all'ultima: segue solo le parole");
+        }
         let mut prompt = accorcia_prompt(st(i, "prompt"), da_tavola)?;
         let muto = suono_a_parte(bibbia, cartella, numero);
         let parla = muto && motore.audio() && !labiale.is_empty() && battuta_di(regia_di(bibbia, numero)).is_some();
         let voce = if parla { prepara_labiale(bibbia, cartella, i)? } else { None };
+        let che = Pezzetto::Clip(numero);
+        let mut bocciati = false;
         for tentativo in 0..volte {
+            let quale = tentativo as i64 + 1;
             fermate::controlla()?;
             tempi::fa(if tentativo > 0 { format!("Rigiro la clip {numero}, tentativo {} di {volte}", tentativo + 1) } else { format!("Giro la clip {numero}") });
             log(format!("🎥 Inquadratura #{numero}{}...", di_nuovo(tentativo)));
@@ -1421,7 +1696,7 @@ pub fn genera_video(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<us
                 formato: &formato,
                 durata: n(i, "durata_secondi"),
                 immagine: da_tavola.then(|| tavola.clone()),
-                fine: tavola_dopo(bibbia, cartella, numero),
+                fine: arrivo.clone(),
                 riferimenti: foto_di_scena(bibbia, cartella, numero, 4, false).into_iter().map(|f| f.0).collect(),
                 muto,
                 qualita: qualita.clone(),
@@ -1442,6 +1717,7 @@ pub fn genera_video(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<us
             if tentativo == 0 {
                 riuscite.push(numero);
             }
+            conserva(cartella, che, quale, &mut rapporto)?;
             if !qc_attivo {
                 break;
             }
@@ -1450,20 +1726,26 @@ pub fn genera_video(bibbia: &mut Value, cartella: &Path, numeri: &[i64]) -> R<us
             let esito = match controllo_qualita(&file, &prompt, bibbia) {
                 Err(Errore::SenzaVista(e)) => {
                     log(format!("   🙈 {e}: la clip controllala tu"));
+                    bocciati = false;
                     break;
                 }
                 altro => altro?,
             };
-            nel_rapporto(&mut rapporto, &file_qc, json!({"inquadratura": numero, "tentativo": tentativo + 1, "prompt": prompt}), &esito)?;
-            if vero(&esito["ok"]) {
+            nel_rapporto(&mut rapporto, cartella, che, quale, prompt.clone().into(), &esito)?;
+            bocciati = !vero(&esito["ok"]);
+            if !bocciati {
                 log("   👍 Approvata");
                 break;
             }
             log(format!("   👎 {}", problemi(&esito)));
+            if tentativo + 1 == volte {
+                tempi::bocciato();
+            }
             if vero(&esito["prompt_corretto"]) {
                 prompt = st(&esito, "prompt_corretto");
             }
         }
+        chiudi_tentativi(bibbia, cartella, &mut rapporto, che, bocciati)?;
     }
     if audio_a_parte() && !riuscite.is_empty() {
         genera_audio(bibbia, cartella, &riuscite)?;
@@ -1571,14 +1853,18 @@ fn segna_aggiornati(bibbia: &mut Value, vecchia: &Value) {
             continue;
         }
         // gli agenti riscrivono le inquadrature e non sanno di questi campi: si portano avanti
-        for campo in ["aggiornato", "aggiornato_tavola"] {
+        for campo in ["aggiornato", "aggiornato_tavola", "aggiornato_fine"] {
             if prima.get(campo).is_some() && i.get(campo).is_none() {
                 i[campo] = prima[campo].clone();
             }
         }
         let cambiato = |c: &str| prima[c] != i[c];
-        let tavola = cambiato("primo_fotogramma");
-        if tavola || cambiato("prompt") || cambiato("durata_secondi") {
+        let (tavola, fine) = (cambiato("primo_fotogramma"), cambiato("ultimo_fotogramma"));
+        let clip = tavola || fine || cambiato("prompt") || cambiato("durata_secondi");
+        if fine {
+            i["aggiornato_fine"] = ora().into();
+        }
+        if clip {
             i["aggiornato"] = ora().into();
             if tavola {
                 i["aggiornato_tavola"] = i["aggiornato"].clone();
@@ -1598,6 +1884,11 @@ pub fn superati(bibbia: &Value, cartella: &Path) -> Vec<String> {
             if vero(cambio) && quando(&cartella.join(&nome)).is_some_and(|q| q < decimale(cambio)) {
                 vecchi.push(nome);
             }
+        }
+        // la fine è il seguito di quell'inizio: se l'inizio è stato rifatto dopo, non è più la stessa ripresa
+        let (inizio, fine) = (cartella.join(nome_tavola(n(i, "numero"))), nome_fine(n(i, "numero")));
+        if quando(&cartella.join(&fine)).is_some_and(|q| q < decimale(&i["aggiornato_fine"]) || quando(&inizio).is_some_and(|x| q < x)) {
+            vecchi.push(fine);
         }
     }
     vecchi
@@ -1642,7 +1933,7 @@ fn ciclo_approvazione(bibbia: &mut Value, cartella: &Path) -> R<bool> {
             "a" => return Ok(true),
             "q" => return Ok(false),
             "s" => {
-                genera_storyboard(bibbia, cartella, &[])?;
+                genera_storyboard(bibbia, cartella, &vignette(bibbia, cartella, &[], "", false))?;
                 chiedi_qui(&format!("\nGuarda le immagini in {}, poi premi Invio per tornare allo script...", cartella.display()))?;
             }
             "m" => {
@@ -1745,6 +2036,83 @@ mod prove {
         assert_eq!(a_giro(vec!["a1", "a2", "b1", "a3", "b2"], |v| v[..1].into()), ["a1", "b1", "a2", "b2", "a3"]);
         let foto = [("1".into(), "x".to_string()), ("2".into(), "x".into())];
         assert!(legenda(&foto).contains("draw it only once"));
+    }
+
+    #[test]
+    fn ogni_tavola_si_lega_alla_piu_vicina_dello_stesso_luogo() {
+        let c = std::env::temp_dir().join(format!("troupe-{}", a_caso(8)));
+        std::fs::create_dir_all(&c).unwrap();
+        for x in 1..=4 {
+            std::fs::write(c.join(nome_tavola(x)), "x").unwrap();
+        }
+        let inquadrature: Vec<Value> = (1..=4).map(|x| json!({"numero": x, "scena": x})).collect();
+        let ambienti: Vec<Value> = ["Voragine", "campo base", "campo base", "voragine"].iter().enumerate().map(|(x, l)| json!({"scena": x + 1, "luogo": l})).collect();
+        let b = json!({"regia": {"inquadrature": inquadrature}, "prompt": {"inquadrature": inquadrature}, "art_department": {"ambienti": ambienti}});
+        assert_eq!(la_piu_vicina(&b, &c, 4, &[4]), Some(1)); // lontana, ma stesso posto
+        assert_eq!(la_piu_vicina(&b, &c, 3, &[3, 4]), Some(2));
+        assert_eq!(la_piu_vicina(&b, &c, 1, &[1, 2, 3, 4]), None); // si rifà tutto: la prima riparte da zero
+        let senza = json!({"regia": b["regia"], "prompt": b["prompt"]});
+        assert_eq!((la_piu_vicina(&senza, &c, 3, &[3]), stesso_luogo(&senza, 2, 3)), (Some(2), None));
+        std::fs::remove_dir_all(&c).unwrap();
+    }
+
+    #[test]
+    fn dei_bocciati_resta_il_migliore_e_si_cambia_idea() {
+        let c = std::env::temp_dir().join(format!("troupe-{}", a_caso(8)));
+        std::fs::create_dir_all(&c).unwrap();
+        let mut b = json!({"prompt": {"inquadrature": [{"numero": 1, "prompt": "P", "primo_fotogramma": "uno"}]}});
+        salva(&mut b, &c).unwrap();
+        let (che, tavola) = (Pezzetto::Inizio(1), c.join(nome_tavola(1)));
+        let mut r = vec![json!({"inquadratura": 1, "parte": "fine", "tentativo": 1, "ok": true}), json!({"inquadratura": 1, "tentativo": 1, "ok": true})];
+        for (q, (prompt, gravita)) in [("uno", 6), ("due", 3), ("tre", 8)].into_iter().enumerate() {
+            b["prompt"]["inquadrature"][0]["primo_fotogramma"] = prompt.into();
+            salva(&mut b, &c).unwrap();
+            std::fs::write(&tavola, prompt).unwrap();
+            conserva(&c, che, q as i64 + 1, &mut r).unwrap();
+            nel_rapporto(&mut r, &c, che, q as i64 + 1, che.prompt(&b), &json!({"ok": false, "problemi": ["x"], "gravita": gravita})).unwrap();
+        }
+        assert_eq!(r.len(), 4); // la vignetta di fine non c'entra, l'esito vecchio se n'è andato
+        chiudi_tentativi(&mut b, &c, &mut r, che, true).unwrap();
+        let adesso = |b: &Value| (std::fs::read_to_string(&tavola).unwrap(), st(&b["prompt"]["inquadrature"][0], "primo_fotogramma"), superati(b, &c));
+        assert_eq!(adesso(&b), ("due".into(), "due".into(), vec![]));
+        usa_tentativo(&mut b, &c, &mut r, che, 3).unwrap();
+        assert_eq!(adesso(&b), ("tre".into(), "tre".into(), vec![]));
+        assert_eq!(leggi_rapporto(&c, che).iter().filter(|v| vero(&v["scelto"])).map(|v| n(v, "tentativo")).collect::<Vec<_>>(), [3]);
+        // il prompt riscritto da una persona non si tocca
+        b["prompt"]["inquadrature"][0]["primo_fotogramma"] = "mio".into();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        salva(&mut b, &c).unwrap();
+        usa_tentativo(&mut b, &c, &mut r, che, 1).unwrap();
+        assert_eq!(adesso(&b), ("uno".into(), "mio".into(), vec![nome_tavola(1)]));
+        assert!(usa_tentativo(&mut b, &c, &mut r, che, 9).is_err());
+        // senza voto vince l'ultimo, un tentativo solo non lascia copie
+        assert_eq!(migliore(&[json!({"inquadratura": 2, "tentativo": 1}), json!({"inquadratura": 2, "tentativo": 2})], Pezzetto::Clip(2)), Some(2));
+        conserva(&c, che, 1, &mut r).unwrap();
+        chiudi_tentativi(&mut b, &c, &mut r, che, false).unwrap();
+        assert_eq!(std::fs::read_dir(c.join("tentativi")).unwrap().count(), 0);
+        std::fs::remove_dir_all(&c).unwrap();
+    }
+
+    #[test]
+    fn inizio_e_fine_in_ordine_di_lettura() {
+        let c = std::env::temp_dir().join(format!("troupe-{}", a_caso(8)));
+        std::fs::create_dir_all(&c).unwrap();
+        let b = json!({"prompt": {"inquadrature": [{"numero": 1}, {"numero": 2}]}});
+        assert_eq!(vignette(&b, &c, &[], "", false), [(1, false), (1, true), (2, false), (2, true)]);
+        std::fs::write(c.join(nome_tavola(1)), "x").unwrap();
+        assert_eq!(vignette(&b, &c, &[], "", true), [(1, true), (2, false), (2, true)]);
+        std::fs::write(c.join(nome_fine(1)), "x").unwrap();
+        assert_eq!(vignette(&b, &c, &[1], "", true), []);
+        assert_eq!(vignette(&b, &c, &[1], "fine", false), [(1, true)]);
+        // rifatto l'inizio, la fine di prima è di un'altra ripresa
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(c.join(nome_tavola(1)), "y").unwrap();
+        assert_eq!(superati(&b, &c), [nome_fine(1)]);
+        assert_eq!(vignette(&b, &c, &[1], "", true), [(1, true)]);
+        // i film di prima non hanno «ultimo_fotogramma»: vale la fine scritta dal regista
+        assert!(descrivi_arrivo(&json!({"prompt": "P"}), &json!({"fine": "F"})).contains("AT THE END: F"));
+        assert_eq!(descrivi_arrivo(&json!({"ultimo_fotogramma": "U"}), &json!({"fine": "F"})), "U");
+        std::fs::remove_dir_all(&c).unwrap();
     }
 
     #[test]

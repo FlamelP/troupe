@@ -53,13 +53,13 @@ pub fn attiva() -> &'static Lingua {
     })
 }
 
-/// lingua.js: la lingua e i testi per le pagine.
+/// lingua.json: la lingua e i testi per le pagine.
 pub fn pagina(del_browser: &str) -> String {
     if !del_browser.is_empty() {
         DEL_BROWSER.store(prima_nota(del_browser).unwrap_or(1), Ordering::Relaxed);
     }
     let l = attiva();
-    format!("const LINGUA = \"{}\";\nconst TESTI = {};\n", l.codice, l.testi)
+    format!("{{\"lingua\": \"{}\", \"testi\": {}}}\n", l.codice, l.testi)
 }
 
 /// Un testo nella lingua attiva; se manca nel dizionario resta in italiano. Si cerca riga per riga, senza tenere

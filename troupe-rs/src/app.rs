@@ -105,7 +105,7 @@ pub fn rispondi(d: &Domanda) -> R<Esito> {
         }
         ("POST", ["api", "importa"]) => importa(d.corpo()?)?,
         ("GET", ["media", p, resto @ ..]) => return media(p, resto),
-        ("GET", ["lingua.js"]) => return Ok(Esito::dati("lingua.js", lingue::pagina(d.testa("accept-language")).into_bytes())),
+        ("GET", ["lingua.json"]) => return Ok(Esito::dati("lingua.json", lingue::pagina(d.testa("accept-language")).into_bytes())),
         ("GET", altro) => return pagina(altro),
         _ => return http(405, "Method Not Allowed"),
     };
@@ -117,8 +117,8 @@ pub fn rispondi(d: &Domanda) -> R<Esito> {
 static PAGINE: [(&str, &[u8]); 9] = [
     ("index.html", include_bytes!("../../troupe/web/index.html")),
     ("style.css", include_bytes!("../../troupe/web/style.css")),
-    ("app.js", include_bytes!("../../troupe/web/app.js")),
-    ("traduci.js", include_bytes!("../../troupe/web/traduci.js")),
+    ("pagina.js", include_bytes!(concat!(env!("OUT_DIR"), "/pagina.js"))),
+    ("pagina_bg.wasm", include_bytes!(concat!(env!("OUT_DIR"), "/pagina_bg.wasm"))),
     ("fonts/fonts.css", include_bytes!("../../troupe/web/fonts/fonts.css")),
     ("fonts/archivo-normal-400.woff2", include_bytes!("../../troupe/web/fonts/archivo-normal-400.woff2")),
     ("fonts/courier-prime-italic-400.woff2", include_bytes!("../../troupe/web/fonts/courier-prime-italic-400.woff2")),
@@ -132,7 +132,10 @@ fn pagina(strada: &[&str]) -> R<Esito> {
     let nome = if nome.is_empty() { "index.html" } else { &nome };
     let cartella = env("TROUPE_WEB");
     if !cartella.is_empty() {
-        return file_o_niente(sotto(Path::new(&cartella), nome.split('/'))?);
+        let p = sotto(Path::new(&cartella), nome.split('/'))?;
+        if p.is_file() {
+            return Ok(Esito::file(p)); // pagina.js e il suo WebAssembly li prepara `cargo build`: lì non ci sono
+        }
     }
     PAGINE.iter().find(|p| p.0 == nome).map_or_else(|| http(404, "Not Found"), |p| Ok(Esito::dati(nome, p.1)))
 }
@@ -486,7 +489,7 @@ fn numeri_di(bibbia: &Value) -> Vec<i64> {
 /// Le tavole e le clip delle inquadrature tolte restano su disco, per annullare, ma non fanno più parte del film.
 fn solo_del_film(bibbia: &Value, mut nomi: Vec<String>) -> Vec<String> {
     let numeri = numeri_di(bibbia);
-    nomi.retain(|x| rx!(r"^(?:storyboard|clip|voce|suono|registrata)_(?:[a-z]+_)?(\d+)\.").captures(x).is_none_or(|m| m[1].parse().is_ok_and(|x| numeri.contains(&x))));
+    nomi.retain(|x| rx!(r"^(?:storyboard|fine|clip|voce|suono|registrata)_(?:[a-z]+_)?(\d+)\.").captures(x).is_none_or(|m| m[1].parse().is_ok_and(|x| numeri.contains(&x))));
     nomi
 }
 
@@ -509,7 +512,7 @@ fn riassunto(id: &str, modificato: f64) -> Option<Value> {
         "id": id, "titolo": titolo_o(&b, id), "logline": st(&b["brief"], "logline"),
         "film": c.join("film.mp4").exists() && !superati.iter().any(|x| x.starts_with("clip_")),
         "superati": superati, "in_lavorazione": occupato(id).is_some(), "copertina": tavole.first(), "immagini": tavole, "modificato": modificato,
-        "completo": studio::primo_mancante(&b).is_none(), "inquadrature": dentro(&b, "prompt", "inquadrature").len(), "tavole": buone(&tavole), "clip": buone(&clip),
+        "completo": studio::primo_mancante(&b).is_none(), "inquadrature": dentro(&b, "prompt", "inquadrature").len(), "tavole": tavole.iter().filter(|x| buone(&[x.to_string(), x.replace("storyboard_", "fine_")]) == 2 && ci_sono.contains(&x.replace("storyboard_", "fine_"))).count(), "clip": buone(&clip),
     }))
 }
 
@@ -541,6 +544,7 @@ fn dettaglio(progetto: &str) -> R<Value> {
         "budget": studio::stima_budget(&bibbia, &[]), "lavoro": occupato(progetto), "da_completare": studio::primo_mancante(&bibbia),
     });
     v["bibbia"] = bibbia;
+    v["tentativi"] = nomi(&c.join("tentativi")).into();
     Ok(v)
 }
 
@@ -637,6 +641,12 @@ fn fai_lavorare(lavoro: &Lavoro, bibbia: &mut Value, c: &Path, da: usize) -> R<(
 struct Scelta {
     #[serde(default)]
     numeri: Option<Vec<i64>>,
+    /// Quale vignetta: «inizio», «fine» o, vuoto, tutte e due.
+    #[serde(default)]
+    parte: String,
+    /// Solo le vignette che mancano o sono fatte col prompt vecchio.
+    #[serde(default)]
+    mancanti: bool,
 }
 
 impl Scelta {
@@ -707,7 +717,7 @@ fn progetto(d: &Domanda, metodo: &str, p: &str, resto: &[&str]) -> R<Value> {
             if cosa == "inquadratura" {
                 // mai un numero già usato: porterebbe con sé la tavola e la clip di quella tolta
                 let (c, b) = apri(p)?;
-                let usati = nomi(&c).into_iter().filter_map(|x| rx!(r"^(?:storyboard|clip|voce|suono|registrata)_(\d+)\.").captures(&x)?[1].parse().ok());
+                let usati = nomi(&c).into_iter().filter_map(|x| rx!(r"^(?:storyboard|fine|clip|voce|suono|registrata)_(\d+)\.").captures(&x)?[1].parse().ok());
                 dati["numero"] = (usati.chain(numeri_di(&b)).max().unwrap_or(0) + 1).into();
             }
             a_mano(p, |b| ritocchi::aggiungi(b, &cosa, &dati))
@@ -741,13 +751,15 @@ fn progetto(d: &Domanda, metodo: &str, p: &str, resto: &[&str]) -> R<Value> {
         (_, ["materiali", resto @ ..]) => materiali(d, metodo, p, resto),
         ("POST", ["stima"]) => Ok(studio::stima_esatta(&apri(p)?.1, &d.corpo_facoltativo::<Scelta>()?.numeri())),
         ("POST", ["storyboard"]) => {
-            let numeri = d.corpo_facoltativo::<Scelta>()?.numeri();
+            let scelta = d.corpo_facoltativo::<Scelta>()?;
+            let (parte, mancanti, numeri) = (scelta.parte.clone(), scelta.mancanti, scelta.numeri());
             richiedi_motore(false)?;
             let (c, mut bibbia) = apri(p)?;
             richiedi_prompt(&bibbia, &numeri)?;
+            let da_fare = studio::vignette(&bibbia, &c, &numeri, &parte, mancanti);
             avvia("storyboard", Some(p), move |lavoro| {
-                let fatti = studio::genera_storyboard(&mut bibbia, &c, &numeri)?;
-                lavoro.conta(studio::scelte(&bibbia, &numeri).len(), fatti);
+                let fatti = studio::genera_storyboard(&mut bibbia, &c, &da_fare)?;
+                lavoro.conta(da_fare.len(), fatti);
                 Ok(())
             })
         }
@@ -806,6 +818,7 @@ fn progetto(d: &Domanda, metodo: &str, p: &str, resto: &[&str]) -> R<Value> {
         }
         (_, ["musica"]) => musica(d, metodo, p),
         (_, ["doppiaggio", resto @ ..]) => doppiaggio(d, metodo, p, resto),
+        ("POST", ["tentativo", tipo, numero, quale]) => scegli_tentativo(p, tipo, numero_intero(numero)?, numero_intero(quale)?),
         ("POST", ["carica", tipo, numero]) => carica_file(p, tipo, numero_intero(numero)?, d.corpo()?),
         ("GET", _) => http(404, "Not Found"),
         _ => http(405, "Method Not Allowed"),
@@ -950,7 +963,7 @@ fn annulla(p: &str) -> R<Value> {
     studio::salva(&mut prima, &c)?;
     // col prompt di prima tornano buone anche la tavola e la clip fatte prima della modifica
     for (i, era) in dentro_mut(&mut prima, "prompt", "inquadrature").iter_mut().zip(vecchi) {
-        for (campo, nome) in [("aggiornato_tavola", studio::nome_tavola(n(i, "numero"))), ("aggiornato", studio::nome_clip(n(i, "numero")))] {
+        for (campo, nome) in [("aggiornato_tavola", studio::nome_tavola(n(i, "numero"))), ("aggiornato_fine", studio::nome_fine(n(i, "numero"))), ("aggiornato", studio::nome_clip(n(i, "numero")))] {
             if quando(&c.join(nome)).is_none_or(|q| q < decimale(&ultima["quando"])) {
                 i[campo] = era.get(campo).cloned().unwrap_or(0.into());
             }
@@ -1162,7 +1175,7 @@ fn carica_file(p: &str, tipo: &str, numero: i64, corpo: FileCaricato) -> R<Value
     let numeri = numeri_di(&bibbia);
     let est = estensione(Path::new(&corpo.nome));
     let ammesse: &[&str] = match tipo {
-        "tavola" => &[".jpg", ".jpeg", ".png", ".webp"],
+        "tavola" | "fine" => &[".jpg", ".jpeg", ".png", ".webp"],
         "clip" => &[".mp4", ".mov", ".m4v", ".webm"],
         "voce" | "musica" => &[".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".webm"],
         _ => &[],
@@ -1188,13 +1201,38 @@ fn carica_file(p: &str, tipo: &str, numero: i64, corpo: FileCaricato) -> R<Value
             }
         }
         _ => {
-            corpo.scrivi(&c.join(if tipo == "tavola" { studio::nome_tavola(numero) } else { studio::nome_clip(numero) }))?;
-            // con tutte le clip pronte il film si rimonta da solo
-            if tipo == "clip" && studio::clip_girate(&bibbia, &c).len() == numeri.len() && ha_ffmpeg() {
-                studio::rimonta(&bibbia, &c)?;
-            }
+            let che = pezzetto(tipo, numero)?;
+            corpo.scrivi(&c.join(che.file()))?;
+            studio::messo_a_mano(&c, che)?;
+            rimonta_con_la_clip(&bibbia, &c, tipo)?;
         }
     }
+    dettaglio(p)
+}
+
+fn pezzetto(tipo: &str, numero: i64) -> R<studio::Pezzetto> {
+    Ok(match tipo {
+        "tavola" => studio::Pezzetto::Inizio(numero),
+        "fine" => studio::Pezzetto::Fine(numero),
+        "clip" => studio::Pezzetto::Clip(numero),
+        _ => return http(404, "Not Found"),
+    })
+}
+
+/// Con tutte le clip pronte il film si rimonta da solo.
+fn rimonta_con_la_clip(bibbia: &Value, c: &Path, tipo: &str) -> R<()> {
+    if tipo == "clip" && studio::clip_girate(bibbia, c).len() == numeri_di(bibbia).len() && ha_ffmpeg() {
+        studio::rimonta(bibbia, c)?;
+    }
+    Ok(())
+}
+
+fn scegli_tentativo(p: &str, tipo: &str, numero: i64, quale: i64) -> R<Value> {
+    let (c, mut bibbia) = apri_libero(p)?;
+    let che = pezzetto(tipo, numero)?;
+    let mut rapporto = studio::leggi_rapporto(&c, che);
+    studio::usa_tentativo(&mut bibbia, &c, &mut rapporto, che, quale)?;
+    rimonta_con_la_clip(&bibbia, &c, tipo)?;
     dettaglio(p)
 }
 
@@ -1288,7 +1326,7 @@ fn esporta(p: &str, tipo: &str, lingua: &str) -> R<Esito> {
         "media" => {
             let ci_sono = nomi(&c);
             let quali = |inizio: &str, fine: &str| ci_sono.iter().filter(|x| x.starts_with(inizio) && x.ends_with(fine)).cloned().collect::<Vec<_>>();
-            let file = [quali("clip_", ".mp4"), quali("storyboard_", ".jpg"), quali("film.mp4", "")].concat();
+            let file = [quali("clip_", ".mp4"), quali("storyboard_", ".jpg"), quali("fine_", ".jpg"), quali("film.mp4", "")].concat();
             if file.is_empty() {
                 return http(404, "Non ci sono ancora clip o storyboard da esportare.");
             }

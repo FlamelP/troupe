@@ -265,8 +265,8 @@ summary { cursor: pointer; }
 .piene .scheda > * { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
 .piene .scheda small { min-height: 1.3em; }
 #mestieri { flex: 0 1 600px; }
-#parti { flex: 0 1 450px; }
-#parti .scheda { flex: 1 1 auto; }
+#parti { flex: 0 1 auto; }
+#parti .scheda { flex: 1 0 auto; }
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -289,10 +289,27 @@ summary { cursor: pointer; }
 .schermo.posto { display: grid; place-items: center; padding: 16px; border: 1.5px dashed var(--linea-forte); background: var(--velo); color: var(--tenue); text-align: center; }
 .didascalia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-height: 36px; margin-top: 6px; font-size: 13px; color: var(--tenue); }
 
+/* --- Lo storyboard: una pagina di fumetto, due vignette per inquadratura ------- */
+.fumetto { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 32px 28px; margin: 0; padding: 28px; list-style: none; border-radius: 8px; background: var(--foglio); }
+.fumetto.verticale { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.vignette { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vignetta { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 2px solid var(--testo); border-radius: 0; overflow: hidden; background: var(--velo); }
+.fumetto.verticale .vignetta { aspect-ratio: 9 / 16; }
+button.vignetta { cursor: pointer; }
+.vignetta img { display: block; width: 100%; height: 100%; object-fit: cover; }
+button.vignetta:hover img { filter: brightness(1.08); }
+.vignetta.vecchia img { opacity: .5; }
+.vignetta small { position: absolute; left: 0; bottom: 0; padding: 4px 8px; background: var(--foglio); color: var(--ambra); font-size: 13px; font-weight: 600; }
+.vignetta.vuota { display: grid; place-items: center; padding: 12px; border: 1.5px dashed var(--linea-forte); color: var(--tenue); font-size: 13px; text-align: center; }
+.racconto { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 12px; margin-top: 12px; }
+.racconto > div { display: grid; gap: 4px; max-width: 60ch; }
+.nota-storyboard { max-width: 75ch; margin: 0 0 18px; color: var(--ambra); }
+
 .striscia-banco { grid-area: striscia; min-width: 0; }
 .fotogrammi { position: relative; display: flex; gap: 3px; overflow-x: auto; padding: 4px; margin: -4px; scrollbar-width: thin; }
 .fotogramma { position: relative; flex: 1 0 58px; min-width: 0; height: 84px; padding: 12px 0 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
-.fotogramma img { display: block; width: 100%; height: 72px; object-fit: cover; border-radius: 4px; }
+.coppia { display: flex; gap: 2px; border-radius: 4px; overflow: hidden; }
+.fotogramma img { display: block; flex: 1 1 0; width: 0; min-width: 0; height: 72px; object-fit: cover; }
 .fotogramma:not(:has(img))::before { content: ""; display: block; height: 72px; border: 1.5px dashed var(--linea-forte); border-radius: 4px; }
 .fotogramma .filo { position: absolute; inset: 0 0 auto; height: 8px; background: var(--matita); }
 .fotogramma b { position: absolute; left: 6px; bottom: 6px; }
@@ -604,6 +621,18 @@ dt { font-weight: 600; }
 .dialogo { width: min(540px, calc(100vw - 32px)); padding: 26px 28px; border: 0; border-radius: 10px; background: var(--foglio); color: var(--testo); box-shadow: 0 30px 70px -20px rgba(9, 30, 24, .55); }
 .dialogo::backdrop { background: rgba(12, 40, 33, .5); }
 .dialogo form { display: grid; gap: 16px; }
+.dialogo.larga { width: min(1180px, calc(100vw - 32px)); }
+.tentativi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 24px 20px; margin: 0; padding: 0; list-style: none; }
+.tentativi.verticale { grid-template-columns: repeat(auto-fit, minmax(150px, min(250px, 100%))); }
+.tentativi li { max-width: 540px; }
+.tentativi :is(img, video) { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #000; }
+.tentativi.verticale :is(img, video) { aspect-ratio: 9 / 16; }
+.tentativi .scelto :is(img, video) { box-shadow: 0 0 0 2px var(--foglio), 0 0 0 5px var(--verde); }
+.testa-tentativo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 36px; margin: 12px 0 4px; }
+.testa-tentativo h3 { font-size: 15px; font-weight: 650; }
+.in-uso { display: inline-flex; align-items: center; gap: 4px; color: var(--verde-vivo); font-size: 13px; font-weight: 600; }
+.difetti { font-size: 13px; color: var(--tenue); overflow-wrap: anywhere; }
+.confronta { margin-left: -10px; }
 .azioni-dialogo { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 #budget { display: grid; gap: 12px; }
 .cifre { display: flex; gap: 32px; }

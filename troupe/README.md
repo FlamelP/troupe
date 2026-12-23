@@ -21,6 +21,7 @@ Una squadra di agenti AI che trasforma la tua idea in un video: con Claude, Open
 Dopo la tua approvazione:
 - **Budget**: ti dice quante clip e quanti secondi stai per generare (e i crediti stimati) e chiede conferma.
 - **Controllo qualità**: guarda alcuni fotogrammi di ogni clip, boccia quelle con volti deformati o personaggi sbagliati e le rigenera con un prompt corretto. Serve ffmpeg.
+- **Controllo delle tavole**: boccia solo gli errori evidenti (soggetto sbagliato, corpi deformati, scritte, collage). Si ferma al primo tentativo che passa. Se vengono bocciati tutti resta quello coi difetti meno gravi, col prompt che l'ha disegnato; gli altri si conservano e con **Confronta i tentativi** ne scegli un altro. Vale anche per le clip.
 - **Montaggio**: unisce le clip in `film.mp4`. Serve ffmpeg.
 
 ## Aprire Troupe
@@ -78,6 +79,7 @@ Puoi tornare indietro tra i passi senza perdere niente. Poi vedi la troupe lavor
 ### Il film: il banco di montaggio
 In alto ci sono il titolo e una frase che dice **cosa manca**, con il suo bottone. Sotto, quattro schede:
 
+- **Storyboard**: il film come una pagina di fumetto. Ogni inquadratura ha due vignette, da dove parte la clip e dove arriva; premine una per aprirla. La fine si disegna dall'inizio, così è la stessa ripresa, e se rifai l'inizio va rifatta anche lei. Arrivare sulla vignetta di fine lo sanno fare solo alcuni modelli video (Wan 2.2 I2V 14B, LTX-2.5, diversi modelli Higgsfield): se il tuo non lo sa fare, Troupe te lo dice.
 - **Film**: uno schermo, la **striscia** delle inquadrature e quella scelta aperta accanto, con tutta la sua catena: **prompt, tavola, clip e suono**. Premi un'inquadratura e il film va al suo punto; premi la miniatura della tavola o della clip per vederla sullo schermo grande. Ogni pezzo si rifà o si carica da solo; **Rifai tutto** vale per l'intero film. La riga colorata è continua se il pezzo è fatto, ondulata se il prompt è cambiato dopo, tratteggiata se manca. Con **Apri** ritocchi il prompt e vedi regia, ottica e luce. Prima di girare vedi sempre clip, secondi e crediti stimati.
 - **Copione**: il *Testo* impaginato come un copione vero, con accanto a ogni scena le righe colorate delle inquadrature che la coprono, come le segna la segretaria di edizione: premi una riga e si apre l'inquadratura. Nella stessa scheda ci sono il *Cast* con le voci e il *Look* con luce, stile e ambienti. Da qui **chiedi una modifica** a un agente preciso (chi viene dopo si adegua).
 - **Tutto si cambia a mano**: premi un testo del copione, del cast, del look o di un'inquadratura (prompt e note di regia compresi), scrivi e salva: niente agenti, niente spesa. «Aggiungi o togli» sotto ogni scena serve per battute, inquadrature e scene; nel *Cast* aggiungi personaggi e costumi. I nomi cambiano in tutto il film, una battuta anche nell'inquadratura e nel prompt che la dicono. Quello che resta indietro lo trovi in una riga in alto: «Riporta nel film» fa lavorare solo gli agenti che servono, oppure annulli l'ultimo ritocco.
@@ -107,10 +109,10 @@ troupe terminale --riprendi output/mio-film    # riprende un progetto salvato
 Il terminale parla solo italiano. Quando vedi lo script puoi:
 - **a**: approvare e generare;
 - **m**: chiedere una modifica a un agente preciso. Lui rifà la sua parte e quelli dopo si adeguano;
-- **s**: generare lo storyboard, cioè un'immagine per inquadratura. Costa molto meno di un video e mostra subito se il look funziona;
+- **s**: generare lo storyboard, cioè due vignette per inquadratura, inizio e fine. Costa molto meno di un video e mostra subito se il look funziona;
 - **q**: uscire. Il progetto resta in `output/<titolo>/` (`script.md` da leggere, `bibbia.json` con tutti i dati).
 
-Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg`, `controllo_qualita.json` e `film.mp4`.
+Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg` (inizio), `fine_XX.jpg` (fine), `controllo_qualita.json` e `film.mp4`.
 
 ## Scegliere i modelli
 
@@ -185,7 +187,7 @@ Troupe cambia da solo prompt, seme, formato, durata e immagini:
 | da testo a immagine | storyboard |
 | immagine con riferimenti | storyboard dalla seconda tavola in poi, o con le foto dei personaggi: vuole sempre almeno un'immagine |
 | da immagine a video | clip che partono dalla tavola (consigliato) |
-| primo e ultimo fotogramma | clip che finiscono sulla tavola dopo |
+| primo e ultimo fotogramma | clip che vanno dalla vignetta di inizio a quella di fine |
 | da testo a video | clip senza storyboard |
 
 Se non trova un punto, dai al nodo in ComfyUI il titolo `troupe:prompt`, `troupe:partenza` o `troupe:fine` ed esporta di nuovo. Il flusso deve salvare con un nodo Save Image o Save Video.

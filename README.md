@@ -102,7 +102,7 @@ If you already have an `output` folder next to the program, Troupe uses that ins
 
 ## Build from source
 
-You need [Rust](https://rustup.rs).
+You need [Rust](https://rustup.rs) and its WebAssembly target, which the interface is built for: `rustup target add wasm32-unknown-unknown`.
 
 ```bash
 git clone https://github.com/FlamelP/troupe.git
@@ -112,7 +112,7 @@ cargo run --release
 
 This opens Troupe in your browser. Add `--features finestra` to get it in its own window on Mac and Windows.
 
-Troupe is a single Rust program of about 7 MB, with no Electron and no Python: a small local server, the web interface built into it, and the system's own web view. Local models run on [llama.cpp](https://github.com/ggml-org/llama.cpp) and [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), which Troupe downloads when you need them.
+Troupe is a single Rust program of about 7 MB, with no Electron and no Python: a small local server, the interface built into it (also Rust, compiled to WebAssembly), and the system's own web view. Local models run on [llama.cpp](https://github.com/ggml-org/llama.cpp) and [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), which Troupe downloads when you need them.
 
 - [`troupe-rs`](troupe-rs/README.md): the program, and how to package it
 - [`troupe`](troupe/README.md): the interface, the translations and the full user guide

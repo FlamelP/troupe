@@ -100,9 +100,11 @@ impl Andamento {
         let mut d = chiudi(&self.dentro);
         let Some(qui) = d.qui.take() else { return };
         d.passo = None;
-        if d.pezzi[qui].stato == "ora" {
+        if ["ora", "bocciato"].contains(&d.pezzi[qui].stato) {
             let secondi = ora() - d.inizio;
-            d.pezzi[qui].stato = "fatto";
+            if d.pezzi[qui].stato == "ora" {
+                d.pezzi[qui].stato = "fatto";
+            }
             d.pezzi[qui].secondi = Some(secondi);
             let (chiave, finale) = (d.pezzi[qui].chiave.clone(), d.finale.take());
             drop(d);
@@ -122,7 +124,7 @@ impl Andamento {
 
     pub fn adesso(&self) -> Value {
         let d = chiudi(&self.dentro);
-        let fatti: Vec<f64> = d.pezzi.iter().filter(|p| p.stato == "fatto").filter_map(|p| p.secondi).collect();
+        let fatti: Vec<f64> = d.pezzi.iter().filter(|p| ["fatto", "bocciato"].contains(&p.stato)).filter_map(|p| p.secondi).collect();
         let media = (!fatti.is_empty()).then(|| fatti.iter().sum::<f64>() / fatti.len() as f64);
         let solita = |p: &Fetta| d.solite.get(&p.chiave).copied().filter(|s| *s > 0.0).or(media);
         let mut pezzi: Vec<Value> = d
@@ -222,6 +224,16 @@ pub fn fallito() {
     });
 }
 
+/// Il pezzo c'è, ma il controllo non l'ha approvato: non basta dire che è fatto.
+pub fn bocciato() {
+    con(|a| {
+        let mut d = chiudi(&a.dentro);
+        if let Some(q) = d.qui {
+            d.pezzi[q].stato = "bocciato";
+        }
+    });
+}
+
 pub fn finisci() {
     con(|a| a.chiudi());
 }
@@ -264,6 +276,19 @@ mod prove {
         fallito();
         finisci();
         assert_eq!(a.adesso()["pezzi"][0]["stato"], "fallito");
+        usa(None);
+    }
+
+    #[test]
+    fn bocciata_non_vuol_dire_fatta() {
+        let a = Arc::new(Andamento::nuovo("/non/esiste/t.json".into()));
+        usa(Some(a.clone()));
+        segna(1, &[("Tavola 1".into(), "t".into()), ("Tavola 2".into(), "t".into())]);
+        bocciato();
+        segna(2, &[("Tavola 1".into(), "t".into()), ("Tavola 2".into(), "t".into())]);
+        let x = a.adesso();
+        assert_eq!((x["pezzi"][0]["stato"].as_str(), x["pezzi"][1]["stato"].as_str()), (Some("bocciato"), Some("ora")));
+        assert!(x["pezzi"][0]["secondi"].is_number());
         usa(None);
     }
 

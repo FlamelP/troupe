@@ -107,6 +107,7 @@ fn tipo_di(nome: &str) -> &'static str {
         ".pdf" => "application/pdf",
         ".zip" => "application/zip",
         ".json" => "application/json",
+        ".wasm" => "application/wasm",
         ".md" => "text/markdown; charset=utf-8",
         ".txt" | ".srt" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",

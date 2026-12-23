@@ -1,12 +1,14 @@
 # Troupe, il programma
 
-Un programma solo: un piccolo server per questo computer, con dentro le pagine di [`../troupe/web`](../troupe/web). Niente da installare.
+Un programma solo: un piccolo server per questo computer, con dentro la sua interfaccia. Niente da installare.
+
+È tutto in Rust, anche l'interfaccia: `pagina/` diventa WebAssembly e il browser la esegue. Fuori da Rust restano l'HTML e il CSS di [`../troupe/web`](../troupe/web), poche righe di JavaScript che accendono la pagina e il file di collegamento che wasm-bindgen crea da solo.
 
 Come si usa, quali agenti ci sono e come si scelgono i modelli è scritto nella [guida](../troupe/README.md).
 
 ## Compilare e aprire
 
-Serve [Rust](https://rustup.rs). Per il controllo delle clip e il montaggio serve anche `ffmpeg`.
+Serve [Rust](https://rustup.rs), col bersaglio per la pagina: `rustup target add wasm32-unknown-unknown`. Al resto pensa `cargo build`. Per il controllo delle clip e il montaggio serve anche `ffmpeg`.
 
 ```bash
 cargo build --release
@@ -81,9 +83,9 @@ TROUPE_CARTELLA=../troupe ./target/release/troupe
 
 ## Le lingue
 
-I testi nascono in italiano, nelle pagine e nel programma. `../troupe/web/lingue/` ha un dizionario per lingua, `{"testo italiano": "traduzione"}`; `traduci.js` lo applica mentre le pagine compaiono, anche ai messaggi che arrivano dal programma. `src/lingue.rs` usa gli stessi dizionari per il menu e le domande di sistema.
+I testi nascono in italiano, nelle pagine e nel programma. `../troupe/web/lingue/` ha un dizionario per lingua, `{"testo italiano": "traduzione"}`; `pagina/src/traduci.rs` lo applica mentre le pagine compaiono, anche ai messaggi che arrivano dal programma. `src/lingue.rs` usa gli stessi dizionari per il menu e le domande di sistema.
 
-Nei testi `{n}` è un numero e `{0}`, `{1}` un pezzo qualunque, che a sua volta si traduce. Un testo che manca resta in italiano: `traduci.mancanti`, nella console della pagina, dice quali. Per una lingua nuova servono il suo dizionario, una riga in `lingue.rs` e una in `app.js`, dove si sceglie. `cargo test` controlla che i dizionari siano completi.
+Nei testi `{n}` è un numero e `{0}`, `{1}` un pezzo qualunque, che a sua volta si traduce. Un testo che manca resta in italiano: `mancanti()`, nella console della pagina, dice quali. Per una lingua nuova servono il suo dizionario, una riga in `lingue.rs` e una in `pagina/src/impostazioni.rs`, dove si sceglie. `cargo test` controlla che i dizionari siano completi.
 
 ## Lavorarci
 
@@ -93,4 +95,4 @@ cargo clippy
 TROUPE_WEB=../troupe/web cargo run
 ```
 
-`TROUPE_WEB` legge le pagine dalla cartella invece che dal programma, così le modifiche si vedono ricaricando. Senza, le pagine sono quelle del momento in cui hai compilato.
+`TROUPE_WEB` legge HTML e CSS dalla cartella invece che dal programma, così le modifiche si vedono ricaricando. L'interfaccia in `pagina/` invece si ricompila con `cargo build`. Un errore della pagina si vede nella console del browser.

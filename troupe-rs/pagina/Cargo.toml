@@ -1,0 +1,33 @@
+[package]
+name = "pagina"
+version = "0.1.0"
+edition = "2024"
+description = "L'interfaccia di Troupe: gira nella pagina, compilata in WebAssembly"
+publish = false
+
+# Un progetto a parte: si compila per la pagina, non per il computer. Lo fa da solo `cargo build` di Troupe.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+js-sys = "0.3"
+regex-lite = "0.1"
+serde_json = { version = "1", features = ["preserve_order"] }
+wasm-bindgen = "=0.2.130" # la stessa di wasm-bindgen-cli-support in ../Cargo.toml
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+    "AddEventListenerOptions", "BeforeUnloadEvent", "Blob", "CharacterData", "Clipboard", "CssStyleDeclaration", "CssStyleSheet", "DataTransfer", "Document", "DomRect",
+    "DomStringMap", "DomTokenList", "DragEvent", "Element", "Event", "EventTarget", "File", "FileList", "FocusOptions", "FormData", "Headers", "History",
+    "HtmlAudioElement", "HtmlDetailsElement", "HtmlDialogElement", "HtmlElement", "HtmlFormElement", "HtmlInputElement", "HtmlMediaElement", "InputEvent", "KeyboardEvent", "Location", "MouseEvent",
+    "MutationObserver", "MutationObserverInit", "MutationRecord", "Navigator", "Node", "NodeList", "Request", "RequestInit", "ResizeObserver", "Response",
+    "ScrollBehavior", "ScrollIntoViewOptions", "ScrollLogicalPosition", "ScrollToOptions", "Selection", "Text", "TreeWalker", "Url", "Window", "console",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

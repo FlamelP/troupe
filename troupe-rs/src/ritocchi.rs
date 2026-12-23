@@ -12,7 +12,7 @@ use crate::rx;
 use crate::studio::{battuta_di, compare, nomi_di, personaggi_della_foto, primo_nome, NARRATORE};
 
 /// Campo, come si chiama, chi deve adeguarsi, se si può lasciare vuoto. «#» è la posizione nell'elenco.
-static CAMPI: [(&str, &str, &str, bool); 31] = [
+static CAMPI: [(&str, &str, &str, bool); 32] = [
     ("brief.titolo", "Il titolo", "", false),
     ("brief.logline", "La frase che riassume il film", "", true),
     ("sceneggiatura.scene.#.luogo", "Il luogo", "regia", false),
@@ -44,6 +44,7 @@ static CAMPI: [(&str, &str, &str, bool); 31] = [
     ("luci.inquadrature.#.luce", "La luce", "prompt", true),
     ("prompt.inquadrature.#.prompt", "Il prompt", "", false),
     ("prompt.inquadrature.#.primo_fotogramma", "Il primo fotogramma", "", true),
+    ("prompt.inquadrature.#.ultimo_fotogramma", "L'ultimo fotogramma", "", true),
 ];
 const PER_INQUADRATURA: [&str; 4] = ["regia", "fotografia", "luci", "prompt"];
 const DURATA_MASSIMA: i64 = 60;
@@ -217,7 +218,7 @@ fn nei_prompt(bibbia: &mut Value, campo: &str, oggetto: &Value, vecchio: &str, n
     let mut tutte = true;
     for (i, _) in dentro_mut(bibbia, "prompt", "inquadrature").iter_mut().zip(riguarda).filter(|x| x.1) {
         let mut trovato = false;
-        for dove in ["prompt", "primo_fotogramma"] {
+        for dove in ["prompt", "primo_fotogramma", "ultimo_fotogramma"] {
             if s(i, dove).contains(&vecchio) {
                 i[dove] = s(i, dove).replace(&vecchio, &nuovo).into();
                 trovato = true;
@@ -458,7 +459,7 @@ pub fn aggiungi(bibbia: &mut Value, cosa: &str, dati: &Value) -> R<String> {
                 json!({"numero": numero, "scena": scena, "durata_secondi": 5, "piano": "", "movimento_camera": "", "azione": testo("azione"), "recitazione": "", "battuta": ""}),
                 json!({"numero": numero, "ottica": "", "composizione": "", "profondita_di_campo": ""}),
                 json!({"numero": numero, "luce": ""}),
-                json!({"numero": numero, "durata_secondi": 5, "prompt": "", "primo_fotogramma": ""}),
+                json!({"numero": numero, "durata_secondi": 5, "prompt": "", "primo_fotogramma": "", "ultimo_fotogramma": ""}),
             ];
             for (parte, nuova) in PER_INQUADRATURA.into_iter().zip(nuove) {
                 // se in questa parte quella prima non c'è, si va in fondo
