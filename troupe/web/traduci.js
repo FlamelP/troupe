@@ -48,10 +48,11 @@ const traduci = (() => {
       });
       suo = m.suo.replace(/( de )?\{(\w)\}/g, (_, di = "", p) => {
         const pezzo = p === "n" ? numeri.shift() : pezzi[p];
-        return (LINGUA === "fr" && di && /^[aeiouhàâéèêîôû]/i.test(pezzo) ? " d’" : di) + pezzo;
+        return (LINGUA === "fr" && di && /^[aeiouhàâéèêîôû]/i.test(pezzo) ? " d'" : di) + pezzo;
       });
       return m.inizio && m.inizio !== t[0] && LINGUA !== "de" ? cambia(suo, t[0] === t[0].toUpperCase() ? "toUpperCase" : "toLowerCase") : suo;
     }
+    if (punto && (suo = frase(punto[1], livello + 1)) != null) return suo + punto[2];
     for (const taglio of [". ", ": ", "; ", ", "]) {
       if (!t.includes(taglio)) continue;
       const parti = t.split(taglio).map((p) => frase(p, livello + 1));

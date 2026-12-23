@@ -175,7 +175,7 @@ async function caricaStato() {
   // in alto si vede solo quello che manca: se è tutto a posto basta una riga
   const manca = [!c.cervello && "agenti", !pronto() && !c.motore_manuale && (collegato() ? "modello video" : motoreNome()), !c.ffmpeg && "ffmpeg"].filter(Boolean);
   $("#stato").className = `stato ${manca.length ? "manca" : ""}`;
-  $("#stato").innerHTML = manca.length ? `${icona("avviso", "piccola")}<span>Da collegare: ${esc(manca.join(", "))}</span>` : `${icona("fatto", "piccola")}<span>Tutto collegato</span>`;
+  $("#stato").innerHTML = manca.length ? `${icona("avviso", "piccola")}<span>Da collegare: ${esc(manca.map(traduci).join(", "))}</span>` : `${icona("fatto", "piccola")}<span>Tutto collegato</span>`;
   $("#stato").title = [
     c.cervello ? `Agenti: ${c.cervello}` : "Aggiungi una chiave Claude o OpenAI, oppure un modello locale",
     pronto() ? `${motoreNome()} pronto` : `Collega ${motoreNome()} per storyboard e video`,
