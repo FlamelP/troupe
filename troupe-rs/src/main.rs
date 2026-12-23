@@ -14,6 +14,7 @@ mod fornitori;
 mod impostazioni;
 mod istruzioni;
 mod lavori;
+mod lingue;
 mod modelli;
 mod motori;
 mod registro;

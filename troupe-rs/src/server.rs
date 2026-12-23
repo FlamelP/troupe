@@ -32,7 +32,7 @@ impl Domanda {
         self.parametri.iter().find(|p| p.0 == nome).map_or("", |p| &p.1)
     }
 
-    fn testa(&self, nome: &str) -> &str {
+    pub fn testa(&self, nome: &str) -> &str {
         self.intestazioni.iter().find(|i| i.0 == nome).map_or("", |i| &i.1)
     }
 

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use crate::base::*;
 pub use crate::sonori::RUOLI;
-use crate::{audio, fornitori, motori, rx, testo_locale};
+use crate::{audio, fornitori, lingue, motori, rx, testo_locale};
 
 /// Il valore di chi sceglie di non far fare un ruolo a nessuno.
 pub const NESSUNO: &str = "no";
@@ -63,6 +63,7 @@ fn campi() -> Vec<Campo> {
     metti("Audio", "ELEVENLABS_API_KEY", "Chiave ElevenLabs", true, "La crei sul sito di ElevenLabs.");
     metti("Video", "TROUPE_MODELLO_LABIALE", "Modello per il labiale", false,
         "Con l'audio a parte, le inquadrature con una battuta si girano con questo modello: riceve la voce e muove la bocca a tempo. Costa più di una clip muta.");
+    metti("Lingua", lingue::CHIAVE, "Lingua di Troupe", false, "Vale per i menu e per quello che scrivono gli agenti nei film nuovi. La lingua dei dialoghi si sceglie film per film.");
     metti("Budget", "TROUPE_BUDGET_MENSILE", "Budget mensile per gli agenti", false, "Quanto vuoi spendere al mese in token di Claude o OpenAI. La percentuale in alto si calcola su questo.");
     metti("Budget", "TROUPE_CREDITI_PER_SECONDO", "Crediti per secondo di video", false, "Li trovi sul sito del motore, accanto al modello. Servono solo per la stima prima di girare.");
     metti("Budget", "TROUPE_RITENTATIVI_TAVOLE", "Rigenerazioni delle tavole", false,
@@ -76,6 +77,7 @@ fn scelte(chiave: &str) -> Option<Vec<&'static str>> {
     let motori = || motori::MOTORI.iter().map(|m| m.id());
     Some(match chiave {
         "TROUPE_PROVIDER" => [""].into_iter().chain(fornitori::tutti()).collect(),
+        lingue::CHIAVE => [""].into_iter().chain(lingue::LINGUE.iter().map(|l| l.codice)).collect(),
         "TROUPE_LOCALE_DOVE" => vec!["", "troupe", "server"],
         "TROUPE_LOCALE_CONTESTO" => vec!["", "16384", "32768", "65536", "131072"],
         "TROUPE_MOTORE_VIDEO" => motori().collect(),

@@ -1,6 +1,6 @@
 //! La finestra di Troupe.app: le stesse pagine, con il motore web che il sistema ha già.
 
-use crate::{base::*, fornitori, lavori};
+use crate::{base::*, fornitori, lavori, lingue, lingue::t};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -20,6 +20,9 @@ const FONDO: (u8, u8, u8, u8) = (230, 235, 231, 255); // quello delle pagine: ap
 enum Avviso {
     #[cfg(target_os = "macos")]
     Ricarica,
+    /// La pagina si è aperta: se intanto la lingua è cambiata, il menu la segue.
+    #[cfg(target_os = "macos")]
+    Aperta,
     /// L'utente vuole uscire: prima si chiede alla pagina se c'è del testo non salvato.
     Esci,
     Saputo { bozze: bool },
@@ -85,30 +88,30 @@ fn menu() -> muda::Result<muda::Menu> {
             "Troupe",
             true,
             &[
-                &Solita::about(Some("Informazioni su Troupe"), None),
+                &Solita::about(Some(&t("Informazioni su Troupe")), None),
                 &riga,
-                &Solita::hide(Some("Nascondi Troupe")),
-                &Solita::hide_others(Some("Nascondi altre")),
-                &Solita::show_all(Some("Mostra tutte")),
+                &Solita::hide(Some(&t("Nascondi Troupe"))),
+                &Solita::hide_others(Some(&t("Nascondi altre"))),
+                &Solita::show_all(Some(&t("Mostra tutte"))),
                 &riga2,
-                &voce("esci", "Esci da Troupe", "CmdOrCtrl+Q"),
+                &voce("esci", &t("Esci da Troupe"), "CmdOrCtrl+Q"),
             ],
         )?,
         &Submenu::with_items(
-            "Modifica",
+            t("Modifica"),
             true,
             &[
-                &Solita::undo(Some("Annulla")),
-                &Solita::redo(Some("Ripristina")),
+                &Solita::undo(Some(&t("Annulla (menu)"))),
+                &Solita::redo(Some(&t("Ripristina"))),
                 &riga3,
-                &Solita::cut(Some("Taglia")),
-                &Solita::copy(Some("Copia")),
-                &Solita::paste(Some("Incolla")),
-                &Solita::select_all(Some("Seleziona tutto")),
+                &Solita::cut(Some(&t("Taglia"))),
+                &Solita::copy(Some(&t("Copia"))),
+                &Solita::paste(Some(&t("Incolla"))),
+                &Solita::select_all(Some(&t("Seleziona tutto"))),
             ],
         )?,
-        &Submenu::with_items("Vista", true, &[&voce("ricarica", "Ricarica", "CmdOrCtrl+R"), &Solita::fullscreen(Some("A tutto schermo"))])?,
-        &Submenu::with_items("Finestra", true, &[&Solita::minimize(Some("Contrai")), &voce("esci", "Chiudi", "CmdOrCtrl+W")])?,
+        &Submenu::with_items(t("Vista"), true, &[&voce("ricarica", &t("Ricarica"), "CmdOrCtrl+R"), &Solita::fullscreen(Some(&t("A tutto schermo")))])?,
+        &Submenu::with_items(t("Finestra"), true, &[&Solita::minimize(Some(&t("Contrai"))), &voce("esci", &t("Chiudi"), "CmdOrCtrl+W")])?,
     ])
 }
 
@@ -121,13 +124,13 @@ fn conferma(finestra: &Window, bozze: bool) -> bool {
         (false, true) => "Ci sono modifiche al testo non salvate. Se esci le perdi.",
         (true, true) => "C'è un lavoro in corso e ci sono modifiche al testo non salvate. Se esci perdi tutti e due.",
     };
-    let esci = "Esci";
+    let esci = t("Esci");
     let scelta = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)
-        .set_title("Vuoi uscire da Troupe?")
-        .set_description(perche)
+        .set_title(t("Vuoi uscire da Troupe?"))
+        .set_description(t(perche))
         // Windows non sa scrivere bottoni su misura: lì si risponde Sì o No alla domanda del titolo
-        .set_buttons(if cfg!(windows) { rfd::MessageButtons::YesNo } else { rfd::MessageButtons::OkCancelCustom("Resta".into(), esci.into()) })
+        .set_buttons(if cfg!(windows) { rfd::MessageButtons::YesNo } else { rfd::MessageButtons::OkCancelCustom(t("Resta"), esci.clone()) })
         .set_parent(finestra)
         .show();
     match scelta {
@@ -145,11 +148,15 @@ pub fn apri(indirizzo: String, aspetta_segnale: fn(), alla_fine: fn()) -> Result
         .with_title("Troupe")
         .with_inner_size(LogicalSize::new(1240.0, 860.0))
         .with_min_inner_size(LogicalSize::new(380.0, 560.0))
-        .with_background_color(FONDO)
-        .build(&giro)?;
+        .with_background_color(FONDO);
+    #[cfg(windows)] // la stessa icona del file, messa da build.rs
+    let finestra = finestra.with_window_icon(<tao::window::Icon as tao::platform::windows::IconExtWindows>::from_resource(1, None).ok());
+    let finestra = finestra.build(&giro)?;
 
     #[cfg(target_os = "macos")]
-    let barra = menu()?;
+    let mut barra = menu()?;
+    #[cfg(target_os = "macos")]
+    let mut lingua = lingue::attiva().codice;
     #[cfg(target_os = "macos")]
     barra.init_for_nsapp();
     #[cfg(target_os = "macos")]
@@ -175,6 +182,14 @@ pub fn apri(indirizzo: String, aspetta_segnale: fn(), alla_fine: fn()) -> Result
         Some(s) => pagina.with_initialization_script(s).with_ipc_handler(|r| println!("{}", r.body())),
         None => pagina,
     };
+    #[cfg(target_os = "macos")]
+    let v = voce.clone();
+    #[cfg(target_os = "macos")]
+    let pagina = pagina.with_on_page_load_handler(move |quando, _| {
+        if matches!(quando, wry::PageLoadEvent::Finished) {
+            let _ = v.send_event(Avviso::Aperta);
+        }
+    });
     let pagina = pagina
         .with_url(&nostro)
         .with_background_color(FONDO)
@@ -209,11 +224,18 @@ pub fn apri(indirizzo: String, aspetta_segnale: fn(), alla_fine: fn()) -> Result
 
     let mut chiesto = false;
     giro.run(move |evento, _, controllo| {
-        #[cfg(target_os = "macos")]
-        let _ = &barra;
         let _ = &contesto;
         *controllo = ControlFlow::Wait;
         match evento {
+            #[cfg(target_os = "macos")]
+            Event::UserEvent(Avviso::Aperta) => {
+                if std::mem::replace(&mut lingua, lingue::attiva().codice) != lingua {
+                    if let Ok(nuova) = menu() {
+                        nuova.init_for_nsapp();
+                        drop(std::mem::replace(&mut barra, nuova));
+                    }
+                }
+            }
             #[cfg(target_os = "macos")]
             Event::UserEvent(Avviso::Ricarica) => drop(pagina.evaluate_script("location.reload()")),
             Event::UserEvent(Avviso::Esci) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {

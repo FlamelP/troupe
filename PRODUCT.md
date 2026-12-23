@@ -16,7 +16,8 @@ Troupe trasforma un'idea in un video finito con Higgsfield. Una squadra di agent
 Non è un singolo prompt verso un modello video. È una catena di ruoli cinematografici (produttore, sceneggiatore, dialoghista, script doctor, casting, scenografo e costumista, regista, direttore della fotografia, luci, prompt engineer, continuity), seguita dal controllo qualità sulle clip. Ogni ruolo si può interrogare e correggere singolarmente, e chi viene dopo si adegua.
 
 ## Operating Context
-- Gira in locale: `troupe/app.py` (FastAPI) serve `troupe/web/` su http://localhost:8765; una versione da terminale è `troupe/studio.py`.
+- Gira in locale: `troupe-rs` (Rust) serve `troupe/web/` nella sua finestra o su http://localhost:8765; da terminale si usa `troupe terminale`.
+- Interfaccia e testi degli agenti in italiano, inglese, francese, tedesco e spagnolo.
 - Flusso: idea e scelte del film → materiali del cliente (foto di personaggi e luoghi, moodboard, prodotto e logo, documenti) → domande del produttore → troupe al lavoro → revisione e modifiche → storyboard (immagini, economiche) → riprese (video, costose, con stima dei crediti) → controllo qualità e montaggio → esportazioni.
 - Generi frequenti: contenuti social brevi, spot e pubblicità con materiali del cliente, corti narrativi con dialoghi, videoclip musicali.
 - I lavori lunghi (agenti, Higgsfield) girano in background e la pagina ne segue l'avanzamento.

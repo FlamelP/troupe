@@ -11,7 +11,7 @@ Scope: the whole local web app in troupe/web (films, new film, film workspace, m
 
 Audience and job: people making AI videos on their own computer, also reviewing from the phone. Job: take a film from idea to export, seeing for every shot what is done, what is outdated and what to redo, approving each cheap step before an expensive one.
 
-Constraints: keep every feature and the API in troupe/app.py; Italian UI; fonts already bundled (Archivo, Courier Prime); no build step, no framework. Direction rolled and built without a choice round: the user asked for the redesign to be done before continuing.
+Constraints: keep every feature and the API in troupe-rs/src/app.rs; UI written in Italian and translated at runtime; fonts already bundled (Archivo, Courier Prime); no build step, no framework. Direction rolled and built without a choice round: the user asked for the redesign to be done before continuing.
 
 ## Direction contract
 

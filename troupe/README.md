@@ -23,44 +23,27 @@ Dopo la tua approvazione:
 - **Controllo qualità**: guarda alcuni fotogrammi di ogni clip, boccia quelle con volti deformati o personaggi sbagliati e le rigenera con un prompt corretto. Serve ffmpeg.
 - **Montaggio**: unisce le clip in `film.mp4`. Serve ffmpeg.
 
-## Installazione
+## Aprire Troupe
 
-```bash
-cd troupe
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-brew install ffmpeg     # per controllo qualità e montaggio (Linux: sudo apt install ffmpeg)
-```
+Le istruzioni per scaricarlo sono nel [README principale](../README.md), quelle per compilarlo in [`troupe-rs`](../troupe-rs/README.md). Per controllo qualità e montaggio serve anche `ffmpeg`.
 
-Su Windows (PowerShell; non ancora provato):
+Senza finestra Troupe si apre nel browser su http://localhost:8765, o sulla prima porta libera dopo quella se è già occupata (per sceglierla: `TROUPE_PORTA` nel file `.env`).
 
-```powershell
-py -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-winget install ffmpeg
-.venv\Scripts\python -X utf8 app.py
-```
-
-## Interfaccia web
-
-```bash
-.venv/bin/python app.py
-```
-
-Si apre il browser su http://localhost:8765, o sulla prima porta libera dopo quella se è già occupata (per sceglierla: `TROUPE_PORTA` nel file `.env`).
+## Interfaccia
 
 ### Home: i tuoi film
 Una galleria con copertina, fase e tempo dall'ultima modifica di ogni film. Da qui cerchi, **importi** un pacchetto `.troupe.zip` (anche da un altro computer) e crei un **Nuovo film**.
 Al primo avvio la home mostra i **Primi passi**: collega gli agenti, collega Higgsfield, crea il primo film.
 
 ### Impostazioni
-Dalla barra in alto. Chi scrive, disegna e gira si sceglie in [Modelli](#scegliere-i-modelli); qui resta come si lavora, e compare solo quello che ha senso coi modelli in uso:
+Dalla barra in alto. La prima voce è la **lingua**: italiano, inglese, francese, tedesco o spagnolo. All'inizio è quella del tuo computer. Vale per i menu e per quello che scrivono gli agenti nei film nuovi; un film già fatto resta com'è. La lingua dei dialoghi si sceglie film per film.
+ Chi scrive, disegna e gira si sceglie in [Modelli](#scegliere-i-modelli); qui resta come si lavora, e compare solo quello che ha senso coi modelli in uso:
 - decidi se ogni clip deve **partire dalla sua tavola dello storyboard**, quando il modello lo permette.
 
 Regista e prompt engineer sanno quali durate e formati accetta il modello scelto. Se un formato non c'è, Troupe usa il più vicino e te lo scrive nel registro.
 
 Ci sono anche i crediti per secondo, per la stima del budget, e quante volte il controllo qualità può rigirare una clip.
-Le chiavi finiscono nel file `troupe/.env`, leggibile solo da te, e valgono subito, senza riavviare. In alto a destra vedi sempre se agenti, Higgsfield e ffmpeg sono pronti.
+Le chiavi finiscono nel file `.env`, leggibile solo da te, e valgono subito, senza riavviare. In alto a destra vedi sempre se agenti, Higgsfield e ffmpeg sono pronti.
 
 **Lavori in corso.** Quando Troupe lavora, in alto compare quanti lavori ci sono: aprilo per vedere a che punto sono e fermarli. Nel film una tabella dice cosa è fatto, cosa è in lavorazione e cosa aspetta, con il tempo previsto: Troupe lo impara dalle durate vere, modello per modello, quindi la prima volta è solo un minimo. Quello che è già pronto resta. Sul tuo computer si ferma subito; con un servizio a pagamento si aspetta il pezzo già chiesto e non ne parte un altro. Una modifica al film fermata a metà lascia il film com'era.
 
@@ -116,12 +99,12 @@ Dal telefono si legge in colonna: schermo, striscia, inquadratura aperta.
 ## Da terminale
 
 ```bash
-python studio.py --prova                       # tutto il flusso, ma non chiama Higgsfield
-python studio.py                               # flusso completo con generazione video
-python studio.py --riprendi output/mio-film    # riprende un progetto salvato
+troupe terminale --prova                       # tutto il flusso, ma non genera niente
+troupe terminale                               # flusso completo con generazione video
+troupe terminale --riprendi output/mio-film    # riprende un progetto salvato
 ```
 
-Quando vedi lo script puoi:
+Il terminale parla solo italiano. Quando vedi lo script puoi:
 - **a**: approvare e generare;
 - **m**: chiedere una modifica a un agente preciso. Lui rifà la sua parte e quelli dopo si adeguano;
 - **s**: generare lo storyboard, cioè un'immagine per inquadratura. Costa molto meno di un video e mostra subito se il look funziona;
@@ -209,11 +192,9 @@ Se non trova un punto, dai al nodo in ComfyUI il titolo `troupe:prompt`, `troupe
 
 Con ComfyUI non ci sono voci e suoni a parte: le clip hanno l'audio del modello, se ne genera uno.
 
-Prove automatiche, con server finti: `python -m unittest test_locali`.
-
 ## Motori video
 
-La generazione di storyboard e clip passa da `motori.py`. In Modelli → Video scegli uno di questi, oltre a [ComfyUI](#immagini-e-video):
+La generazione di storyboard e clip passa da `troupe-rs/src/motori.rs`. In Modelli → Video scegli uno di questi, oltre a [ComfyUI](#immagini-e-video):
 
 **Higgsfield, abbonamento** (quello giusto se hai un piano su higgsfield.ai)
 1. Installa una volta il programma ufficiale: `npm install -g @higgsfield/cli`.
@@ -227,5 +208,3 @@ Usa i crediti del piano alla tariffa normale (le generazioni "illimitate" valgon
 **A mano**: Troupe non genera niente da sé. In ogni inquadratura **copi il prompt**, generi dove vuoi (sul sito, dove valgono anche le generazioni illimitate del piano, o in ChatGPT) e **carichi la tavola o la clip** nell'inquadratura. Il bottone "Carica la tua clip" c'è anche con gli altri motori, per sostituire una clip con una fatta altrove.
 
 Al primo test reale prova un video corto (10 secondi = 2 clip), con le rigenerazioni a "Mai".
-
-**Aggiungere un altro motore** (Runway, Luma, fal.ai…): in `motori.py` si scrive una classe come `Higgsfield`, con chiavi, catalogo, `genera_video` e `genera_immagine`, e la si aggiunge a `MOTORI`. Il resto di Troupe, interfaccia compresa, la usa da solo.

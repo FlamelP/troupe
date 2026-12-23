@@ -2,7 +2,7 @@
 
 Racconti un'idea, una squadra di agenti AI la trasforma in un video: sceneggiatura, dialoghi, regia, luci, tavole, clip, voci, suoni, musica e montaggio.
 
-Gira sul tuo computer. Puoi usare modelli gratuiti che Troupe scarica da sé, abbonamenti che hai già (Claude, ChatGPT, Higgsfield) o le chiavi dei vari servizi, anche mescolandoli.
+Parla italiano, inglese, francese, tedesco e spagnolo. Gira sul tuo computer. Puoi usare modelli gratuiti che Troupe scarica da sé, abbonamenti che hai già (Claude, ChatGPT, Higgsfield) o le chiavi dei vari servizi, anche mescolandoli.
 
 ## Scaricarlo
 
@@ -52,10 +52,10 @@ Dentro ci sono i film, i modelli scaricati e le chiavi. Le chiavi restano in un 
 
 ## Cosa c'è qui dentro
 
-- [`troupe-rs`](troupe-rs/README.md): Troupe in Rust, quello che scarichi. Come compilarlo e modificarlo.
-- [`troupe`](troupe/README.md): le pagine dell'interfaccia, usate da entrambe le versioni, e la prima versione in Python. Il suo README spiega nel dettaglio agenti, impostazioni e modelli.
+- [`troupe-rs`](troupe-rs/README.md): il programma, in Rust. Come compilarlo e modificarlo.
+- [`troupe`](troupe/README.md): le pagine dell'interfaccia, le traduzioni e la guida ad agenti, impostazioni e modelli.
 - [`DESIGN.md`](DESIGN.md): le regole dell'interfaccia.
 
 ## A che punto è
 
-Troupe è alla prima versione. La finestra è provata su Mac e su Windows, ma con il programma in Rust non è ancora stato girato un film intero: comincia da una sola tavola. Su Linux si compila dal codice.
+Troupe è alla prima versione. La finestra è provata su Mac e su Windows, ma con questa versione non è ancora stato girato un film intero: comincia da una sola tavola. Su Linux si compila dal codice.

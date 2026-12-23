@@ -17,7 +17,7 @@ use crate::lavori::{self, avvia, libero, occupato, Lavoro};
 use crate::motori::{self, Motore, MOTORI};
 use crate::registro::{self, log};
 use crate::server::{Domanda, Esito};
-use crate::{audio, consumi, flussi, fornitori, impostazioni, istruzioni, modelli, ritocchi, rx, studio, tempi, testo_locale};
+use crate::{audio, consumi, flussi, fornitori, impostazioni, istruzioni, lingue, modelli, ritocchi, rx, studio, tempi, testo_locale};
 
 type Testo<'a> = Cow<'a, str>;
 
@@ -105,6 +105,7 @@ pub fn rispondi(d: &Domanda) -> R<Esito> {
         }
         ("POST", ["api", "importa"]) => importa(d.corpo()?)?,
         ("GET", ["media", p, resto @ ..]) => return media(p, resto),
+        ("GET", ["lingua.js"]) => return Ok(Esito::dati("lingua.js", lingue::pagina(d.testa("accept-language")).into_bytes())),
         ("GET", altro) => return pagina(altro),
         _ => return http(405, "Method Not Allowed"),
     };
@@ -113,10 +114,11 @@ pub fn rispondi(d: &Domanda) -> R<Esito> {
 
 // --- Pagine e file ------------------------------------------------------------------
 
-static PAGINE: [(&str, &[u8]); 8] = [
+static PAGINE: [(&str, &[u8]); 9] = [
     ("index.html", include_bytes!("../../troupe/web/index.html")),
     ("style.css", include_bytes!("../../troupe/web/style.css")),
     ("app.js", include_bytes!("../../troupe/web/app.js")),
+    ("traduci.js", include_bytes!("../../troupe/web/traduci.js")),
     ("fonts/fonts.css", include_bytes!("../../troupe/web/fonts/fonts.css")),
     ("fonts/archivo-normal-400.woff2", include_bytes!("../../troupe/web/fonts/archivo-normal-400.woff2")),
     ("fonts/courier-prime-italic-400.woff2", include_bytes!("../../troupe/web/fonts/courier-prime-italic-400.woff2")),

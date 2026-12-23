@@ -12,7 +12,7 @@ use crate::base::*;
 use crate::motori::{self, Disegno, Motore, Ripresa};
 use crate::registro::{self, log};
 use crate::tempi::Pezzo;
-use crate::{consumi, fermate, fornitori, istruzioni, rx, tempi, testo_locale};
+use crate::{consumi, fermate, fornitori, istruzioni, lingue, rx, tempi, testo_locale};
 
 // --- Le scelte della pagina Modelli --------------------------------------------------------
 // I nomi HIGGSFIELD_* sono quelli delle prime versioni: li leggiamo ancora se ci sono.
@@ -312,6 +312,7 @@ fn esegui_agente(agente: &Agente, bibbia: &mut Value, nota: &str, cartella: Opti
     if !regole.is_empty() {
         sistema += &format!("\n\n{regole}");
     }
+    sistema += &lingue::regola(&bibbia["impostazioni"]);
     let mut risultato = match chiedi_json(&sistema, &messaggio, &immagini) {
         Err(Errore::SenzaVista(e)) => {
             log(format!("   🙈 {e}: {} lavora senza le foto del cliente", agente.nome));
@@ -495,14 +496,15 @@ pub fn lavora_troupe(bibbia: &mut Value, da: usize, nota: &str, cartella: Option
 
 fn da_produttore(istruzioni_sue: &str, impostazioni: Option<&Value>) -> String {
     let base = format!("{}\n\nIl tuo ruolo: Produttore.\n{istruzioni_sue}", istruzioni::completa("regole"));
-    impostazioni.map_or(base.clone(), |i| format!("{base}\n\n{}", regole_tipo(i)))
+    impostazioni.map_or(base.clone(), |i| format!("{base}\n\n{}{}", regole_tipo(i), lingue::regola(i)))
 }
 
 /// Il produttore legge la richiesta di modifica e la affida al primo agente che deve rifare il lavoro.
 pub fn scegli_agente(nota: &str, bibbia: &Value) -> R<(usize, String)> {
     let ruoli: Vec<String> = AGENTI.iter().map(|a| format!("- {}: {}. {}", a.chiave, a.nome, istruzioni::testo(a.chiave).lines().next().unwrap_or(""))).collect();
     let sue = format!("{}\nAGENTI:\n{}\n{}", istruzioni::testo("produttore_modifiche"), ruoli.join("\n"), istruzioni::fisso("produttore_modifiche"));
-    let r = chiedi_json(&da_produttore(&sue, None), &format!("RICHIESTA: {nota}\n\nTITOLO: {}", s(&bibbia["brief"], "titolo")), &[])?;
+    let sistema = da_produttore(&sue, None) + &lingue::regola(&bibbia["impostazioni"]);
+    let r = chiedi_json(&sistema, &format!("RICHIESTA: {nota}\n\nTITOLO: {}", s(&bibbia["brief"], "titolo")), &[])?;
     Ok((AGENTI.iter().position(|a| r["agente"] == a.chiave).unwrap_or(0), st(&r, "motivo")))
 }
 
@@ -527,56 +529,57 @@ pub fn brief_produttore(idea: &str, risposte: &[(String, String)], impostazioni:
 // --- Script leggibile per l'approvazione -----------------------------------------------------------
 
 pub fn script_markdown(b: &Value) -> String {
+    let e = lingue::t; // le etichette, nella lingua di chi legge
     let p = |v: &Value, c: &str| parola(&v[c]);
     let br = &b["brief"];
-    let titolo = if br["titolo"].is_null() { "Senza titolo".into() } else { p(br, "titolo") };
+    let titolo = if br["titolo"].is_null() { e("Senza titolo") } else { p(br, "titolo") };
     let mut righe = vec![
         format!("# {titolo}"), String::new(), format!("_{}_", st(br, "logline")), String::new(),
-        format!("**Durata:** {}s · **Formato:** {} · **Tono:** {}", p(br, "durata_secondi"), p(br, "formato"), p(br, "tono")), String::new(), "## Personaggi".into(),
+        format!("**{}:** {}s, **{}:** {}, **{}:** {}", e("Durata"), p(br, "durata_secondi"), e("Formato"), p(br, "formato"), e("Tono"), p(br, "tono")), String::new(), format!("## {}", e("Personaggi")),
     ];
     for x in dentro(b, "sceneggiatura", "personaggi") {
         let scheda = dentro(b, "casting", "personaggi").iter().rfind(|c| c["nome"] == x["nome"]).unwrap_or(&NIENTE);
         righe.push(format!("- **{}**, {}: {}", p(x, "nome"), st(x, "ruolo"), st(x, "carattere")));
-        righe.push(format!("  - Aspetto: {}", st(scheda, "scheda_visiva_en")));
-        righe.push(format!("  - Recitazione: {}", st(scheda, "recitazione")));
+        righe.push(format!("  - {}: {}", e("Aspetto"), st(scheda, "scheda_visiva_en")));
+        righe.push(format!("  - {}: {}", e("Recitazione"), st(scheda, "recitazione")));
         for c in dentro(b, "art_department", "costumi").iter().filter(|c| c["personaggio"] == x["nome"]) {
-            righe.push(format!("  - Costume: {} _(scene: {})_", p(c, "costume_en"), if c["scene"].is_null() { "tutte".into() } else { p(c, "scene") }));
+            righe.push(format!("  - {}: {} _({}: {})_", e("Costume"), p(c, "costume_en"), e("Scene").to_lowercase(), if c["scene"].is_null() { e("tutte") } else { p(c, "scene") }));
         }
     }
-    righe.extend([String::new(), "## Scene".into()]);
+    righe.extend([String::new(), format!("## {}", e("Scene"))]);
     for x in dentro(b, "sceneggiatura", "scene") {
         let ambiente = dentro(b, "art_department", "ambienti").iter().rfind(|a| a["scena"] == x["numero"]).map(|a| st(a, "ambiente_en")).unwrap_or_default();
-        righe.push(format!("**{}. {} — {}**  \n{}  \n_Ambiente: {ambiente}_", p(x, "numero"), p(x, "luogo"), p(x, "momento"), p(x, "cosa_succede")));
+        righe.push(format!("**{}. {} — {}**  \n{}  \n_{}: {ambiente}_", p(x, "numero"), p(x, "luogo"), p(x, "momento"), p(x, "cosa_succede"), e("Ambiente")));
     }
     let battute = dentro(b, "dialoghi", "battute");
     if !battute.is_empty() {
-        righe.extend([String::new(), "## Dialoghi".into()]);
-        righe.extend(battute.iter().map(|d| format!("- (scena {}) **{}** _{}_: \"{}\"", p(d, "scena"), p(d, "personaggio"), st(d, "tono"), p(d, "battuta"))));
+        righe.extend([String::new(), format!("## {}", e("Dialoghi"))]);
+        righe.extend(battute.iter().map(|d| format!("- ({} {}) **{}** _{}_: \"{}\"", e("scena"), p(d, "scena"), p(d, "personaggio"), st(d, "tono"), p(d, "battuta"))));
     }
     let f = &b["fotografia"];
     righe.extend([
-        String::new(), "## Look".into(), format!("- **Stile:** {}", p(f, "stile_generale")), format!("- **Palette:** {}", p(f, "palette")),
-        format!("- **Look:** {}", p(f, "pellicola_o_look")), format!("- **Grading:** {}", p(f, "color_grading")), format!("- **Luci:** {}", p(&b["luci"], "schema_generale")),
-        String::new(), "## Inquadrature".into(),
+        String::new(), "## Look".into(), format!("- **{}:** {}", e("Stile"), p(f, "stile_generale")), format!("- **Palette:** {}", p(f, "palette")),
+        format!("- **Look:** {}", p(f, "pellicola_o_look")), format!("- **Grading:** {}", p(f, "color_grading")), format!("- **{}:** {}", e("Luci"), p(&b["luci"], "schema_generale")),
+        String::new(), format!("## {}", e("Inquadrature")),
     ]);
     for i in dentro(b, "regia", "inquadrature") {
         let della = |parte: &str, campo: &str| dentro(b, parte, "inquadrature").iter().rfind(|x| x["numero"] == i["numero"]).map(|x| st(x, campo)).unwrap_or_default();
-        righe.push(format!("### #{} · scena {} · {}s", p(i, "numero"), p(i, "scena"), p(i, "durata_secondi")));
+        righe.push(format!("### #{}, {} {}, {}s", p(i, "numero"), e("scena"), p(i, "scena"), p(i, "durata_secondi")));
         righe.push(format!("{}, {}: {}", p(i, "piano"), p(i, "movimento_camera"), p(i, "azione")));
         if vero(&i["recitazione"]) {
-            righe.push(format!("_Recitazione: {}_", p(i, "recitazione")));
+            righe.push(format!("_{}: {}_", e("Recitazione"), p(i, "recitazione")));
         }
         if vero(&i["battuta"]) {
             righe.push(format!("> {}", p(i, "battuta")));
         }
-        righe.push(format!("- **Luce:** {}", della("luci", "luce")));
-        righe.push(format!("- **Prompt video:** `{}`", della("prompt", "prompt")));
+        righe.push(format!("- **{}:** {}", e("Luce"), della("luci", "luce")));
+        righe.push(format!("- **{}:** `{}`", e("Prompt video"), della("prompt", "prompt")));
         righe.push(String::new());
     }
     for (chiave, titolo) in [("script_doctor", "Note dello script doctor"), ("continuity", "Note di continuity")] {
         let note = dentro(b, chiave, "note");
         if !note.is_empty() {
-            righe.push(format!("## {titolo}"));
+            righe.push(format!("## {}", e(titolo)));
             righe.extend(note.iter().map(|n| format!("- {}", parola(n))));
             righe.push(String::new());
         }
@@ -882,7 +885,7 @@ fn controllo_tavola(tavola: &Path, i: &Value, bibbia: &Value) -> R<Value> {
     let tmp = Provvisoria::nuova(&std::env::temp_dir(), "troupe-")?;
     let piccola = tmp.0.join("tavola.jpg"); // le tavole pesano diversi MB: agli agenti basta una copia ridotta
     ffmpeg(["-i".as_ref(), tavola.as_os_str(), "-vf".as_ref(), "scale=-2:1024".as_ref(), piccola.as_os_str()])?;
-    chiedi_json(&sistema.join("\n"), &messaggio, &[piccola])
+    chiedi_json(&(sistema.join("\n") + &lingue::regola(&bibbia["impostazioni"])), &messaggio, &[piccola])
 }
 
 // --- Quanto costa -----------------------------------------------------------------------------------------
@@ -1360,7 +1363,7 @@ fn controllo_qualita(clip: &Path, prompt: &str, bibbia: &Value) -> R<Value> {
     if fotogrammi.is_empty() {
         return Ok(json!({"ok": true, "problemi": ["nessun fotogramma estratto, controllo saltato"]}));
     }
-    chiedi_json(&istruzioni::completa("controllo_clip"), &messaggio, &fotogrammi)
+    chiedi_json(&(istruzioni::completa("controllo_clip") + &lingue::regola(&bibbia["impostazioni"])), &messaggio, &fotogrammi)
 }
 
 /// Per girare col labiale serve la voce prima della clip: la registriamo e la mettiamo a tempo.

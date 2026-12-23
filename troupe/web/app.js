@@ -22,7 +22,10 @@ let sondaggio = null;     // timer del lavoro seguito
 let lavoroCorrente = null;
 let numeriDaGirare = null;
 let materialiDaApplicare = false;
-const procedura = { passo: 1, idea: "", impostazioni: { lingua_dialoghi: "italiano" }, materiali: [], domande: null, risposte: {} };
+/** I film nascono nella lingua di Troupe: ci parlano i personaggi e ci scrivono gli agenti. */
+const LINGUE = { it: "italiano", en: "inglese", es: "spagnolo", fr: "francese", de: "tedesco", pt: "portoghese", ja: "giapponese", zh: "cinese", ko: "coreano", ru: "russo", pl: "polacco", nl: "olandese", ar: "arabo", hi: "hindi", tr: "turco" };
+const scelteDiPartenza = () => ({ lingua_dialoghi: LINGUE[LINGUA], ...(LINGUA !== "it" && { lingua_testi: LINGUE[LINGUA] }) });
+const procedura = { passo: 1, idea: "", impostazioni: scelteDiPartenza(), materiali: [], domande: null, risposte: {} };
 let materialiInArrivo = []; // materiali scelti per un film già esistente
 let fattePrima = null;      // fasi già fatte prima dell'ultimo lavoro: quelle nuove si accendono
 
@@ -94,7 +97,7 @@ function quando(secondi) {
   if (minuti < 60) return `${minuti} min fa`;
   const ore = Math.round(minuti / 60);
   if (ore < 24) return `${ore} ${ore === 1 ? "ora" : "ore"} fa`;
-  return new Date(secondi * 1000).toLocaleDateString("it-IT", { day: "numeric", month: "short" });
+  return new Date(secondi * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 }
 
 // Il motore video (oggi Higgsfield, domani magari un altro): collegato, pronto per lo storyboard, pronto per girare.
@@ -177,7 +180,7 @@ async function caricaStato() {
     c.cervello ? `Agenti: ${c.cervello}` : "Aggiungi una chiave Claude o OpenAI, oppure un modello locale",
     pronto() ? `${motoreNome()} pronto` : `Collega ${motoreNome()} per storyboard e video`,
     c.ffmpeg ? "ffmpeg presente: controllo qualità e montaggio attivi" : "Installa ffmpeg (brew install ffmpeg) per controllo qualità e montaggio",
-  ].join(", ");
+  ].map(traduci).join(", ");
   caricaConsumi();
   const voce = (valore, nome) => `<label><input type="radio" name="modifica-agente" value="${valore}" ${valore === -1 ? "checked" : ""}><span>${esc(nome)}</span></label>`;
   $("#modifica-agente").innerHTML = voce(-1, "Decide il produttore") + c.agenti.slice(1).map((a, n) => voce(n, a.nome)).join("");
@@ -188,8 +191,8 @@ async function caricaStato() {
 // ---------------------------------------------------------------------------
 
 let consumo = null;
-const dollari = (n) => n == null ? "?" : n < 0.01 && n > 0 ? "< $0,01" : `$${n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const token = (n) => n >= 1e6 ? `${(n / 1e6).toLocaleString("it-IT", { maximumFractionDigits: 1 })} mln` : n >= 1e3 ? `${Math.round(n / 1e3)} mila` : String(n);
+const dollari = (n) => n == null ? "?" : n < 0.01 && n > 0 ? `< $${(0.01).toLocaleString(LOCALE)}` : `$${n.toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const token = (n) => n >= 1e6 ? `${(n / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} mln` : n >= 1e3 ? `${Math.round(n / 1e3)} mila` : String(n);
 const livello = (p) => p == null ? "" : p >= 100 ? "oltre" : p >= 80 ? "vicino" : "";
 
 async function caricaConsumi() {
@@ -209,7 +212,7 @@ function disegnaConsumi() {
   const box = $("#riepilogo-consumi"), c = consumo;
   if (!box || !c) return;
   $("#indice [data-sezione='riepilogo-consumi'] small").textContent = c.dollari ? `${dollari(c.dollari)} finora` : "niente da pagare";
-  const mese = (m, stile = {}) => new Date(`${m}-01`).toLocaleDateString("it-IT", { month: "long", ...stile });
+  const mese = (m, stile = {}) => new Date(`${m}-01`).toLocaleDateString(LOCALE, { month: "long", ...stile });
   const m = c.modello, gratis = m && m.accesso !== "api";
   const chi = !m?.nome ? "" : m.accesso === "locale" ? `Adesso scrive ${m.nome}, sul tuo computer: è gratis.`
     : m.accesso === "abbonamento" ? `Adesso scrive ${m.nome}, compreso nel tuo abbonamento: qui non si aggiunge niente.`
@@ -236,7 +239,7 @@ function disegnaConsumi() {
       ${[...c.per_mese].reverse().map((x) => `<tr><th scope="row">${esc(maiuscola(mese(x.mese)))}</th><td class="tratto" aria-hidden="true"><i style="width:${x.dollari / massimo * 100}%"></i></td><td>${costo(x.dollari)}</td></tr>`).join("")}</tbody></table>` : ""}
     <details class="come-si-conta"><summary>Come si conta</summary>
       <p class="aiuto">Questo mese gli agenti hanno fatto ${c.chiamate} ${c.chiamate === 1 ? "richiesta" : "richieste"}: ${token(c.token_entrata)} token letti e ${token(c.token_uscita)} scritti.
-        Troupe li moltiplica per il listino ufficiale, in dollari, aggiornato al ${new Date(c.listino.aggiornato).toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" })}. È una stima, e tavole, clip e audio non sono compresi.</p></details>`;
+        Troupe li moltiplica per il listino ufficiale, in dollari, aggiornato al ${new Date(c.listino.aggiornato).toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" })}. È una stima, e tavole, clip e audio non sono compresi.</p></details>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -536,7 +539,7 @@ const perServer = (m) => ({ nome: m.nome, dati: m.dati, uso: m.uso, nota: m.nota
 const PASSI = ["Idea", "Il film", "Materiali", "Domande"];
 
 function azzeraProcedura() {
-  Object.assign(procedura, { passo: 1, idea: "", impostazioni: { lingua_dialoghi: "italiano" }, materiali: [], domande: null, risposte: {} });
+  Object.assign(procedura, { passo: 1, idea: "", impostazioni: scelteDiPartenza(), materiali: [], domande: null, risposte: {} });
 }
 
 function mostraProcedura() {
@@ -581,7 +584,7 @@ const TONI = ["Ironico", "Poetico", "Epico", "Drammatico", "Inquietante", "Emozi
 
 /** Pulsanti di suggerimento sotto un campo: lo stile si sostituisce, i toni si sommano. */
 function suggerimenti(campo, voci) {
-  return `<div class="suggerimenti" role="group" aria-label="Suggerimenti">${voci.map((v) =>
+  return `<div class="suggerimenti" role="group" aria-label="Suggerimenti">${voci.map(traduci).map((v) =>
     `<button type="button" class="suggerimento" data-suggerisci="${campo}" data-valore="${esc(v)}">${esc(v)}</button>`).join("")}</div>`;
 }
 
@@ -620,7 +623,7 @@ function passoFilm() {
       <div class="campo largo"><label for="campo-tono">Tono</label>
         <input id="campo-tono" name="tono" value="${esc(i.tono ?? "")}" placeholder="Scrivi o scegli qui sotto (anche più di uno)" autocomplete="off">
         ${suggerimenti("tono", TONI)}</div>
-      <details class="altre largo" ${["piattaforma", "parlato", "note"].some((k) => i[k]) || (i.lingua_dialoghi ?? "italiano") !== "italiano" ? "open" : ""}><summary>Altre scelte: piattaforma, parole, lingua, note</summary>
+      <details class="altre largo" ${["piattaforma", "parlato", "note"].some((k) => i[k]) || (i.lingua_dialoghi ?? LINGUE[LINGUA]) !== LINGUE[LINGUA] ? "open" : ""}><summary>Altre scelte: piattaforma, parole, lingua, note</summary>
       <div class="griglia-campi">
       <label class="campo">Piattaforma ${scelta("piattaforma", [["Instagram / TikTok"], ["YouTube"], ["Spot pubblicitario"], ["Sito web"],
         ["Presentazione"], ["Festival / cortometraggio"]], "Decide il produttore")}</label>
@@ -874,7 +877,7 @@ function disegnaFilm() {
     </header>
     <div class="barra-schede">
       <nav class="schede piene" id="parti" data-scorre="film" aria-label="Parti del film">
-        ${schede.map(([id, nome, ora]) => `<a class="scheda" href="${rottaFilm(id)}" ${PARTI[film.fase][0] === id ? 'aria-current="page"' : ""}><span>${nome}</span><small>${ora}</small></a>`).join("")}
+        ${schede.map(([id, nome, ora]) => `<a class="scheda" href="${rottaFilm(id)}" ${PARTI[film.fase][0] === id ? 'aria-current="page"' : ""}><span ${id === "film" ? `data-voce="Il film (scheda)"` : ""}>${nome}</span><small>${ora}</small></a>`).join("")}
       </nav>
     </div>
     ${film.da_completare == null ? barraRitocchi() : ""}
@@ -983,7 +986,7 @@ function dentroTesto(dove) {
       : `<button class="btn btn-testo btn-piccolo scrivi" data-tocca="${esc(dove)}">Scrivi ${esc(t.nome)}</button>`;
   }
   const bozza = bozze.get(dove), attributi = `data-bozza="${esc(dove)}" aria-label="${esc(maiuscola(t.nome))}"`;
-  const campo = t.scelte ? `<select ${attributi}>${t.scelte.map((s) => `<option ${s === bozza ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`
+  const campo = t.scelte ? `<select ${attributi}>${t.scelte.map((s) => `<option value="${esc(s)}" ${s === bozza ? "selected" : ""}>${esc(s)}</option>`).join("")}</select>`
     : t.corto ? `<input ${attributi} value="${esc(bozza)}" ${t.tipo === "numero" ? 'type="number" min="1" max="60"' : ""}>`
       : `<textarea ${attributi} rows="${Math.min(14, Math.max(2, Math.ceil(bozza.length / 62)))}">${esc(bozza)}</textarea>`;
   return `<span class="ritocco">${campo}<span class="azioni-inq"><button class="btn btn-primario btn-piccolo" data-salva-testo="${esc(dove)}">Salva</button><button class="btn btn-testo btn-piccolo" data-lascia-testo="${esc(dove)}">Lascia com'era</button></span></span>`;
@@ -1120,7 +1123,7 @@ function schedaCopione() {
 function riquadroModifica() {
   const m = film.bibbia.ultima_modifica;
   if (!m || m.a_mano) return "";
-  const ora = new Date(m.quando * 1000).toLocaleString("it-IT", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const ora = new Date(m.quando * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const cosa = m.copione_cambiato
     ? `Nel copione ${m.scene.length + m.battute.length === 1 ? "è evidenziata la parte cambiata" : m.scene.length + m.battute.length ? "sono evidenziate le parti cambiate" : "non ci sono righe nuove"}${m.battute_tolte ? ` (${m.battute_tolte === 1 ? "tolta una battuta" : `tolte ${m.battute_tolte} battute`})` : ""}.`
     : m.cambiati.length ? "Il copione è rimasto uguale: la modifica ha toccato solo il lavoro che viene dopo." : "Nessuno ha cambiato niente: prova a dirlo in un altro modo o scegli tu l'agente.";
@@ -1494,7 +1497,6 @@ function faseMusica() {
     ${sa ? "" : `<p class="aiuto">Per farla comporre alla troupe scegli un modello in <a href="#/modelli/musica">Modelli</a>.</p>`}</section>`}`;
 }
 
-const LINGUE = { it: "italiano", en: "inglese", es: "spagnolo", fr: "francese", de: "tedesco", pt: "portoghese", ja: "giapponese", zh: "cinese", ko: "coreano", ru: "russo", pl: "polacco", nl: "olandese", ar: "arabo", hi: "hindi", tr: "turco" };
 
 function bloccoLingue(montato) {
   if (!film.bibbia.regia?.inquadrature.some((i) => i.battuta)) return "";
@@ -1568,7 +1570,7 @@ function faseMateriali() {
 function faseNote() {
   const b = film.bibbia;
   const elenco = (note) => note?.length ? `<ul class="note">${note.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : `<p class="vuoto">Nessuna nota.</p>`;
-  const nomi = { tipo_video: "Tipo di video", durata_secondi: "Durata (s)", formato: "Formato", piattaforma: "Piattaforma", parlato: "Parole", lingua_dialoghi: "Lingua",
+  const nomi = { tipo_video: "Tipo di video", durata_secondi: "Durata (s)", formato: "Formato", piattaforma: "Piattaforma", parlato: "Parole", lingua_dialoghi: "Lingua", lingua_testi: "Lingua dei testi",
     stile: "Stile", tono: "Tono", note: "Note" };
   return `
     ${testaFase("Cosa hanno corretto i revisori e cosa avevi chiesto tu.")}
@@ -1604,7 +1606,7 @@ const percento = (q) => `${Math.round(q * 100)}%`;
 function avanzamento(a) {
   if (a?.quota == null) return "";
   const manca = quantoManca(a.mancano, a.almeno);
-  const alle = a.mancano > 300 ? new Date(Date.now() + a.mancano * 1000).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
+  const alle = a.mancano > 300 ? new Date(Date.now() + a.mancano * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : "";
   const tempo = manca ? `Manca ${manca}${alle ? `, ${a.almeno ? "non prima" : "finisce verso"} ${a.almeno ? "delle" : "le"} ${alle}` : ""}` : a.finale ? "Ultima fase, quanto dura dipende dal computer" : a.quota > 0.9 ? "Ci siamo quasi" : "È la prima volta con questo modello: il tempo arriva strada facendo";
   return `<div class="avanzamento"><div class="barra-grande" role="progressbar" aria-label="Avanzamento" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(a.quota * 100)}"><i style="width:${percento(a.quota)}"></i></div>
     <strong>${percento(a.quota)}</strong><p>${tempo}</p></div>`;
@@ -1769,7 +1771,7 @@ async function chiediConferma(numeri) {
   } catch (e) {
     b = { clip: scelte.length, secondi: scelte.reduce((t, i) => t + Number(i.durata_secondi), 0), crediti: null, ritentativi: 0 };
   }
-  const numero = (n) => n == null ? "?" : `${b.esatta ? "" : "~"}${Number(n).toLocaleString("it-IT", { maximumFractionDigits: 2 })}`;
+  const numero = (n) => n == null ? "?" : `${b.esatta ? "" : "~"}${Number(n).toLocaleString(LOCALE, { maximumFractionDigits: 2 })}`;
   const basta = b.saldo == null || b.crediti == null || b.saldo >= b.crediti;
   $("#budget").innerHTML = `
     <div class="cifre">
@@ -1952,7 +1954,7 @@ function sceltaUnica(c, opzioni, aiuto = c.aiuto) {
   return `
     <div class="impostazione">
       <span class="campo">${esc(c.etichetta)}</span>
-      <div class="segmenti" role="radiogroup" aria-label="${esc(c.etichetta)}">
+      <div class="segmenti" role="radiogroup" aria-label="${esc(c.etichetta)}" ${c.chiave === "TROUPE_LINGUA" ? 'translate="no"' : ""}>
         ${opzioni.map(([valore, testo, nota]) => `<label><input type="radio" name="${c.chiave}" value="${esc(valore)}" ${String(c.valore) === String(valore) ? "checked" : ""}>
           <span>${esc(testo)}${nota ? `<small class="aiuto">${esc(nota)}</small>` : ""}</span></label>`).join("")}
       </div>
@@ -1976,6 +1978,7 @@ function disegnaImpostazioni(campi) {
   ];
   const crediti = per.TROUPE_CREDITI_PER_SECONDO, aPagamento = motore && !motore.stima && !["troupe", "comfyui"].includes(motore.id);
   const gruppi = [
+    ["lingua", "Lingua", "", [sceltaUnica({ ...per.TROUPE_LINGUA, valore: LINGUA }, [["it", "Italiano"], ["en", "English"], ["fr", "Français"], ["de", "Deutsch"], ["es", "Español"]])]],
     ["riprese", "Riprese", "Come nascono le clip.", riprese],
     ["controlli", "Controlli", "Quante volte rifare da sola quello che non viene bene. Ogni volta si paga di nuovo.",
       [sceltaUnica(con("TROUPE_RITENTATIVI_TAVOLE", "0"), volte, "Una tavola costa molto meno di una clip."), sceltaUnica(con("TROUPE_RITENTATIVI", "1"), volte)]],
@@ -1989,6 +1992,7 @@ function disegnaImpostazioni(campi) {
   // sotto ogni sezione c'è la scelta attuale: si legge tutto senza scorrere
   const rifa = con("TROUPE_RITENTATIVI", "1").valore, limite = per.TROUPE_BUDGET_MENSILE.valore;
   const ora = {
+    lingua: { it: "Italiano", en: "English", fr: "Français", de: "Deutsch", es: "Español" }[LINGUA],
     riprese: con("TROUPE_PARTI_DA_STORYBOARD", "si").valore === "si" ? "dalle tavole" : "senza tavole",
     controlli: rifa === "0" ? "spenti" : rifa === "1" ? "1 volta" : `${rifa} volte`,
     scrittura: `${Math.round(con("TROUPE_LOCALE_CONTESTO", "32768").valore / 1024)}k token`,
@@ -2006,7 +2010,7 @@ function disegnaImpostazioni(campi) {
         <form id="form-impostazioni">
           ${gruppi.map(([id, nome, spiega, voci]) => `
             <section class="gruppo" id="gruppo-${id}">
-              <div><h2 class="titoletto">${nome}</h2><p class="aiuto">${spiega}</p></div>
+              <div><h2 class="titoletto">${nome}</h2>${spiega ? `<p class="aiuto">${spiega}</p>` : ""}</div>
               ${voci.join("")}
             </section>`).join("")}
           <div class="salva"><button class="btn btn-primario" type="submit">Salva le impostazioni</button></div>
@@ -2053,6 +2057,7 @@ document.addEventListener("submit", async (e) => {
   const valori = Object.fromEntries(new FormData(e.target));
   await conAttesa(e.submitter, async () => {
     await api("/api/impostazioni", { method: "PUT", body: { valori } });
+    if (valori.TROUPE_LINGUA !== LINGUA) return location.reload();
     await caricaStato();
     const y = scrollY;
     disegnaImpostazioni(await api("/api/impostazioni")); // l'indice mostra le scelte nuove
@@ -2100,7 +2105,7 @@ let archivioMuto = false;
 let sondaggioModelli = null, sondaggioAccesso = null;
 
 const dove = () => `${mestiere}/${accesso}`;
-const gb = (byte) => `${(byte / 1e9).toLocaleString("it-IT", { maximumFractionDigits: byte < 1e10 ? 1 : 0 })} GB`;
+const gb = (byte) => `${(byte / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: byte < 1e10 ? 1 : 0 })} GB`;
 const CI_STA = { si: "ci sta comodo", limite: "al limite della memoria", no: "troppo grande per questo computer" };
 const adatto = (v) => v ? `<span class="adatto ${v}">${CI_STA[v]}</span>` : "";
 const fatto = (testo) => `<span class="gia">${icona("fatto", "piccola")} ${testo}</span>`;
@@ -2242,7 +2247,7 @@ function capacita(m) {
 }
 
 function testaServizio(s) {
-  const saldo = s.saldo != null ? `, ${Number(s.saldo).toLocaleString("it-IT")} crediti` : "";
+  const saldo = s.saldo != null ? `, ${Number(s.saldo).toLocaleString(LOCALE)} crediti` : "";
   const guida = s.guida ? `<a href="${esc(s.guida)}" target="_blank" rel="noopener">` : "";
   const chiavi = s.chiavi.map((c) => {
     const campo = `<form class="chiave" data-chiave="${esc(c.variabile)}">
@@ -2401,8 +2406,8 @@ function andatura(s) {
   if (secondi < 4) return "";
   if (alSecondo < 1000) return secondi < 15 ? "" : ", in attesa della rete";
   const minuti = Math.ceil((s.byte - s.fatti) / alSecondo / 60);
-  const manca = minuti < 60 ? `circa ${minuti} ${minuti === 1 ? "minuto" : "minuti"}` : `circa ${(minuti / 60).toLocaleString("it-IT", { maximumFractionDigits: 1 })} ore`;
-  return `, ${(alSecondo / 1e6).toLocaleString("it-IT", { maximumFractionDigits: 1 })} MB al secondo, ${manca}`;
+  const manca = minuti < 60 ? `circa ${minuti} ${minuti === 1 ? "minuto" : "minuti"}` : `circa ${(minuti / 60).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} ore`;
+  return `, ${(alSecondo / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB al secondo, ${manca}`;
 }
 
 function aggiornaBarra(s) {
@@ -2421,7 +2426,7 @@ function testoScaricamento(s) {
     : s.ferma ? (s.cede ? "Cedo il posto…" : "Mi fermo…")
     : s.fase === "motore" ? "Preparo il programma che lo fa girare…"
     : s.fase === "controllo" ? "Controllo che sia arrivato intero…"
-    : `${(s.fatti / 1e9).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GB su ${gb(s.byte)}${andatura(s)}`;
+    : `${(s.fatti / 1e9).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} GB su ${gb(s.byte)}${andatura(s)}`;
 }
 
 function bottoneScarica(repo, file, byte, ciSta, principale, manca = byte) {

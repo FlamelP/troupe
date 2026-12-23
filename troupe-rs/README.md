@@ -1,8 +1,8 @@
-# Troupe in Rust
+# Troupe, il programma
 
-Lo stesso Troupe di [`../troupe`](../troupe/README.md), in un programma solo: niente Python né librerie da installare. Le pagine sono dentro il programma.
+Un programma solo: un piccolo server per questo computer, con dentro le pagine di [`../troupe/web`](../troupe/web). Niente da installare.
 
-Come si usa, quali agenti ci sono e come si scelgono i modelli è scritto nel [README di Troupe](../troupe/README.md). Qui c'è solo quello che cambia.
+Come si usa, quali agenti ci sono e come si scelgono i modelli è scritto nella [guida](../troupe/README.md).
 
 ## Compilare e aprire
 
@@ -60,7 +60,7 @@ Due Troupe non si aprono mai sugli stessi film: il secondo mostra il primo.
 
 ## Dove stanno i film
 
-I dati sono gli stessi della versione Python: `output/`, `.env`, `istruzioni.json`, `modelli/`, `flussi/`. La cartella è la prima che va bene fra queste:
+I dati sono in `output/`, `.env`, `istruzioni.json`, `modelli/`, `flussi/`. La cartella è la prima che va bene fra queste:
 
 1. quella scritta in `TROUPE_CARTELLA`;
 2. quella del programma o quella da cui lo apri, se contiene già `output` o `.env`;
@@ -72,16 +72,18 @@ Per aprire i film che hai già:
 TROUPE_CARTELLA=../troupe ./target/release/troupe
 ```
 
-Non tenere aperte insieme la versione Python e quella in Rust sulla stessa cartella: ognuna salverebbe sopra l'altra.
-
-## Cosa cambia rispetto a Python
+## Com'è fatto
 
 - Un altro sito aperto nel browser non può far partire lavori in Troupe: le sue richieste vengono rifiutate.
 - Un archivio rovinato non lascia un film a metà, e un film rovinato non blocca l'elenco.
 - `.env` nasce leggibile solo da te.
 - Chiudere Troupe ferma anche i modelli che stanno lavorando sul computer.
 
-La generazione dura uguale: la fanno gli stessi programmi esterni.
+## Le lingue
+
+I testi nascono in italiano, nelle pagine e nel programma. `../troupe/web/lingue/` ha un dizionario per lingua, `{"testo italiano": "traduzione"}`; `traduci.js` lo applica mentre le pagine compaiono, anche ai messaggi che arrivano dal programma. `src/lingue.rs` usa gli stessi dizionari per il menu e le domande di sistema.
+
+Nei testi `{n}` è un numero e `{0}`, `{1}` un pezzo qualunque, che a sua volta si traduce. Un testo che manca resta in italiano: `traduci.mancanti`, nella console della pagina, dice quali. Per una lingua nuova servono il suo dizionario, una riga in `lingue.rs` e una in `app.js`, dove si sceglie. `cargo test` controlla che i dizionari siano completi.
 
 ## Lavorarci
 
