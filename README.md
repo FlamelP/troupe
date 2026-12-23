@@ -55,7 +55,3 @@ Dentro ci sono i film, i modelli scaricati e le chiavi. Le chiavi restano in un 
 - [`troupe-rs`](troupe-rs/README.md): il programma, in Rust. Come compilarlo e modificarlo.
 - [`troupe`](troupe/README.md): le pagine dell'interfaccia, le traduzioni e la guida ad agenti, impostazioni e modelli.
 - [`DESIGN.md`](DESIGN.md): le regole dell'interfaccia.
-
-## A che punto è
-
-Troupe è alla prima versione. La finestra è provata su Mac e su Windows, ma con questa versione non è ancora stato girato un film intero: comincia da una sola tavola. Su Linux si compila dal codice.
