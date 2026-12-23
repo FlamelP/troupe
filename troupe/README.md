@@ -136,7 +136,7 @@ Troupe può lavorare senza chiavi e senza crediti. Puoi anche mescolare: per ese
 Dalla pagina **Modelli** cerchi un modello su Hugging Face (Qwen, Gemma, Mistral…), premi **Scarica** e poi **Usa**. Non serve altro: il programma che lo fa girare, [llama.cpp](https://github.com/ggml-org/llama.cpp), arriva insieme al primo modello.
 - Accanto a ogni versione vedi quanto pesa e se sta nella memoria del computer. Nel dubbio prendi la `Q4_K_M`.
 - I modelli si scaricano uno alla volta: gli altri aspettano in coda, e con **Scarica prima** ne fai passare uno davanti. Lo scaricamento si può fermare e riprendere, e il file viene controllato quando arriva.
-- I modelli stanno in `troupe/modelli/`; per metterli altrove, `TROUPE_CARTELLA_MODELLI` nel file `.env`.
+- I modelli stanno in `modelli/`, accanto ai film; per metterli altrove, `TROUPE_CARTELLA_MODELLI` nel file `.env`.
 - Ogni modello ha la sua licenza: la leggi prima di scaricare.
 - Sui Mac con processore Intel llama.cpp non offre una versione pronta: lì serve Ollama.
 
@@ -151,7 +151,7 @@ I modelli piccoli scrivono peggio di Claude e OpenAI e sbagliano più spesso il 
 ### Immagini e video
 Dalla pagina **Modelli**, scheda **Immagini** o **Video**, premi **Scarica** e poi **Usa**. Ogni modello arriva con i pezzi che gli servono (chi legge il prompt, chi compone i pixel): quelli in comune si scaricano una volta sola. Li fa girare [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), che Troupe scarica da sola.
 
-- Funzionano queste famiglie, anche nelle varianti di altri autori: FLUX.2 klein e Z-Image Turbo per le immagini; Wan 2.2 (5B e 14B da immagine), FastWan 2.2, AniSora 3.2 (anime) e LTX-2.5 (versione dev, licenza gratuita sotto i 10 milioni di dollari di fatturato annuo) per i video. Per aggiungerne una c'è `visivi.py`.
+- Funzionano queste famiglie, anche nelle varianti di altri autori: FLUX.2 klein e Z-Image Turbo per le immagini; Wan 2.2 (5B e 14B da immagine), FastWan 2.2, AniSora 3.2 (anime) e LTX-2.5 (versione dev, licenza gratuita sotto i 10 milioni di dollari di fatturato annuo) per i video. Per aggiungerne una c'è `troupe-rs/src/visivi.rs`.
 - Solo LTX-2.5 fa anche voci e suoni, insieme alla clip; con gli altri le clip sono mute. Durano fino a 5 secondi e hanno bisogno di ffmpeg. Senza una scheda grafica potente possono chiedere molto tempo.
 - Non c'è una versione pronta per i Mac con processore Intel e per Windows e Linux su ARM: lì serve ComfyUI.
 

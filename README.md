@@ -1,57 +1,113 @@
 # Troupe
 
-Racconti un'idea, una squadra di agenti AI la trasforma in un video: sceneggiatura, dialoghi, regia, luci, tavole, clip, voci, suoni, musica e montaggio.
+**Tell it an idea, and a crew of AI agents turns it into a video.**
 
-Parla italiano, inglese, francese, tedesco e spagnolo. Gira sul tuo computer. Puoi usare modelli gratuiti che Troupe scarica da sé, abbonamenti che hai già (Claude, ChatGPT, Higgsfield) o le chiavi dei vari servizi, anche mescolandoli.
+Troupe is a desktop app for Mac and Windows. Instead of sending one prompt to one video model, it works the way a film crew does: a screenwriter writes the story, a director breaks it into shots, a cinematographer decides the look, a script supervisor checks that everything matches. You read, correct and approve along the way, and only then does it draw, shoot, add sound and edit.
 
-## Scaricarlo
+![Starting a new film in Troupe](docs/new-film.png)
 
-Dalla pagina [Releases](https://github.com/FlamelP/troupe/releases/latest):
+- **Bring any model, or none.** Download free models from inside the app, sign in with a subscription you already have (Claude, ChatGPT, Higgsfield), or paste an API key. You can mix them: Claude for the script, your own computer for the storyboard, Higgsfield for the clips.
+- **Everything can be edited.** Click any line of the script, any character, any shot or prompt and rewrite it yourself, or ask for a change in plain words and the right agent redoes its part.
+- **No surprise spending.** Before generating anything paid, Troupe shows an estimate and asks. Storyboards come first because they cost far less than clips.
+- **Your files stay with you.** Films, models and keys live in a folder on your computer. If you use an online model, your text and images go only to the service you picked.
+- **Five languages.** English, Italian, French, German and Spanish, for the interface and for what the agents write.
 
-| | File | Serve |
+## Download
+
+From the [latest release](https://github.com/FlamelP/troupe/releases/latest):
+
+| | File | Requirements |
 |---|---|---|
-| **Mac** | `Troupe-mac.dmg` | macOS 12 o successivo, processore Apple o Intel |
-| **Windows** | `Troupe.exe` | Windows 10 o 11 a 64 bit |
+| **Mac** | `Troupe-mac.dmg` | macOS 12 or later, Apple silicon or Intel |
+| **Windows** | `Troupe.exe` | Windows 10 or 11, 64-bit |
 
-**Mac.** Apri il file e trascina Troupe in Applicazioni. La prima volta il Mac lo blocca, perché non è firmato con un certificato Apple: vai in Impostazioni di Sistema, Privacy e sicurezza, e premi «Apri comunque».
+**On a Mac**, open the file and drag Troupe to Applications. macOS blocks it the first time because it isn't signed with an Apple certificate: go to System Settings, Privacy & Security, and click *Open Anyway*.
 
-**Windows.** Non c'è niente da installare: apri `Troupe.exe`. Se compare «PC protetto da Windows», premi «Ulteriori informazioni» e poi «Esegui comunque». Se la finestra non si apre, installa [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/): di solito c'è già.
+**On Windows** there is nothing to install, just open `Troupe.exe`. If you see "Windows protected your PC", click *More info*, then *Run anyway*. If no window appears, install [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which most PCs already have.
 
-Per montare il film e controllare le clip serve anche **ffmpeg**:
+You also need **ffmpeg** to edit the film, mix the sound and check the clips:
 
 ```bash
 brew install ffmpeg      # Mac
 winget install ffmpeg    # Windows
 ```
 
-## Il primo film
+On Linux, [build it from source](#build-from-source).
 
-1. In **Modelli** scegli chi scrive e chi disegna e gira: sul tuo computer, con un abbonamento o con una chiave.
-2. Premi **Nuovo film** e racconta l'idea. Il produttore ti fa al massimo tre domande.
-3. La troupe scrive il copione. Lo puoi correggere a mano o chiedere una modifica a parole.
-4. Genera le **tavole**, un'immagine per inquadratura: costano molto meno delle clip e mostrano subito se il film funziona.
-5. **Gira** le clip. Troupe le controlla, aggiunge voci, suoni e musica, e monta il film.
-6. In **Esporta** trovi il film, i sottotitoli, le clip e il progetto da passare a qualcun altro.
+## Your first film
 
-Prima di spendere crediti Troupe ti dice quanto e chiede conferma. I lavori in corso si vedono in alto, con il tempo che manca, e si possono fermare.
+1. In **Models**, choose who writes and who draws and shoots.
+2. Click **New film** and describe your idea, in one sentence or a whole page. Add photos of characters or places, a logo or a document if you have them. The producer asks at most three questions.
+3. The crew writes the film. Read the script, edit it by hand or ask for changes.
+4. Draw the **boards**, one image per shot, to see whether the film works before paying for video.
+5. **Shoot** the clips. Troupe checks them, adds voices, ambient sound and music, and edits the film.
+6. **Export** the film, subtitles, clips, prompts or script, or the whole project to hand to someone else.
 
-## Generare sul tuo computer
+Running jobs show at the top with the time left, and you can stop them.
 
-È gratis, ma conta la memoria. Troupe indica quali modelli reggono sul tuo computer. Le immagini sono alla portata di molti; **le clip sono molto più pesanti**: con 16 GB di memoria una clip di pochi secondi può richiedere ore. Per i video conviene una scheda grafica capace, oppure un servizio online.
+## The crew
 
-I motori scaricati da Troupe non ci sono per i Mac Intel: lì i modelli locali passano da ComfyUI.
+| Who | What they do |
+|---|---|
+| **Producer** | Asks what's missing and fixes length, format and tone. Later, decides who handles your change requests |
+| **Screenwriter** | Story, scenes and characters |
+| **Dialogue writer** | Lines and voice-over |
+| **Script doctor** | Rereads everything for plot holes, pacing, opening and ending |
+| **Casting and character designer** | A fixed visual description of each character, reused in every prompt to keep the same face |
+| **Production and costume designer** | Places, costumes, make-up |
+| **Director** | Shots: framing, camera, action, acting |
+| **Cinematographer** | Style, palette, lenses, colour grading |
+| **Gaffer** | The light in each shot |
+| **Prompt engineer** | One prompt per shot, written for the chosen model |
+| **Directing supervisor** | Reviews the director's choices and the prompts |
+| **Script supervisor** | Checks continuity from one shot to the next |
 
-## Dove stanno i film
+When one of them redoes something, those who come after adapt. Their instructions are in Settings, under Advanced, and you can rewrite them (they are in Italian).
 
-| | Cartella |
+After shooting, another agent looks at frames from each clip and can have it reshot if a face is distorted or the wrong character shows up. You decide how many retries it gets.
+
+## Models
+
+![Choosing a video model](docs/models.png)
+
+| | On your computer | Subscription | API key |
+|---|---|---|---|
+| **Writing** | Qwen, Gemma and other GGUF models from Hugging Face, or Ollama and LM Studio | Claude, ChatGPT | Claude, OpenAI, Gemini, DeepSeek, Grok, Mistral, Qwen, Kimi, GLM, MiniMax, Groq, OpenRouter |
+| **Images** | FLUX.2 klein, Z-Image, ComfyUI | Higgsfield | Higgsfield |
+| **Video** | FastWan, Wan 2.2, AniSora, LTX-2.5, ComfyUI | Higgsfield (Kling, Seedance, Veo and more) | Higgsfield |
+| **Voices, sound, music** | Several free models | Higgsfield | ElevenLabs, Gemini |
+
+Claude and ChatGPT subscriptions work through their official programs, Claude Code and Codex, which you install and sign in to yourself.
+
+You can also use none of them for images and video: Troupe writes the prompts, you generate wherever you like and drop the files back in.
+
+**Running models locally** is free, but memory matters. Troupe tells you which ones fit your computer. Images are within reach of many machines. Video is much heavier: with 16 GB of memory, a clip of a few seconds can take hours, so a powerful graphics card or an online service is a better choice. Intel Macs need Ollama and ComfyUI for local models. Each model has its own licence, shown before you download it.
+
+## Where your files are
+
+| | Folder |
 |---|---|
 | **Mac** | `~/Library/Application Support/Troupe` |
 | **Windows** | `%APPDATA%\Troupe` |
 
-Dentro ci sono i film, i modelli scaricati e le chiavi. Le chiavi restano in un file sul tuo computer: non condividere quella cartella. Per passare un film a qualcuno usa **Esporta**.
+Your API keys are in there too, so don't share the folder. To pass a film to someone, use **Export**.
 
-## Cosa c'è qui dentro
+## Build from source
 
-- [`troupe-rs`](troupe-rs/README.md): il programma, in Rust. Come compilarlo e modificarlo.
-- [`troupe`](troupe/README.md): le pagine dell'interfaccia, le traduzioni e la guida ad agenti, impostazioni e modelli.
-- [`DESIGN.md`](DESIGN.md): le regole dell'interfaccia.
+You need [Rust](https://rustup.rs).
+
+```bash
+git clone https://github.com/FlamelP/troupe.git
+cd troupe/troupe-rs
+cargo run --release
+```
+
+This opens Troupe in your browser. Add `--features finestra` to get it in its own window on Mac and Windows.
+
+Troupe is a single Rust program of about 7 MB, with no Electron and no Python: a small local server, the web interface built into it, and the system's own web view. Local models run on [llama.cpp](https://github.com/ggml-org/llama.cpp) and [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), which Troupe downloads when you need them.
+
+- [`troupe-rs`](troupe-rs/README.md): the program, and how to package it
+- [`troupe`](troupe/README.md): the interface, the translations and the full user guide
+- [`DESIGN.md`](DESIGN.md): the rules of the interface
+
+The code, its comments and these three documents are in Italian.

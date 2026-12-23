@@ -192,7 +192,7 @@ async function caricaStato() {
 
 let consumo = null;
 const dollari = (n) => n == null ? "?" : n < 0.01 && n > 0 ? `< $${(0.01).toLocaleString(LOCALE)}` : `$${n.toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const token = (n) => n >= 1e6 ? `${(n / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} mln` : n >= 1e3 ? `${Math.round(n / 1e3)} mila` : String(n);
+const token = (n) => LINGUA !== "it" ? n.toLocaleString(LOCALE, { notation: "compact", maximumFractionDigits: 1 }) : n >= 1e6 ? `${(n / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} mln` : n >= 1e3 ? `${Math.round(n / 1e3)} mila` : String(n);
 const livello = (p) => p == null ? "" : p >= 100 ? "oltre" : p >= 80 ? "vicino" : "";
 
 async function caricaConsumi() {
