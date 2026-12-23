@@ -150,7 +150,11 @@ pub fn apri(indirizzo: String, aspetta_segnale: fn(), alla_fine: fn()) -> Result
         .with_min_inner_size(LogicalSize::new(380.0, 560.0))
         .with_background_color(FONDO);
     #[cfg(windows)] // la stessa icona del file, messa da build.rs
-    let finestra = finestra.with_window_icon(<tao::window::Icon as tao::platform::windows::IconExtWindows>::from_resource(1, None).ok());
+    let finestra = {
+        use tao::platform::windows::{IconExtWindows, WindowBuilderExtWindows};
+        let icona = |lato: u32| tao::window::Icon::from_resource(1, Some(tao::dpi::PhysicalSize::new(lato, lato))).ok();
+        finestra.with_window_icon(icona(32)).with_taskbar_icon(icona(64))
+    };
     let finestra = finestra.build(&giro)?;
 
     #[cfg(target_os = "macos")]

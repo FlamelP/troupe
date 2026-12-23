@@ -1,6 +1,6 @@
 [package]
 name = "troupe"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Una squadra di agenti AI che trasforma un'idea in un video"
 

@@ -1,4 +1,4 @@
-# Prova Troupe e crea i programmi per Mac e Windows.
+# Prova Troupe e crea i programmi per Mac, Windows e Linux.
 # Parte a mano, oppure con un'etichetta «v0.1.0»: in quel caso li mette anche fra le versioni da scaricare.
 name: Programmi
 
@@ -73,16 +73,41 @@ jobs:
           if-no-files-found: error
 
   linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { macchina: ubuntu-latest, processore: x86_64, nome: x64 }
+          - { macchina: ubuntu-24.04-arm, processore: aarch64, nome: arm64 }
+    runs-on: ${{ matrix.macchina }}
+    timeout-minutes: 30
+    env:
+      BERSAGLIO: ${{ matrix.processore }}-unknown-linux-musl
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$BERSAGLIO"
+      - run: sudo apt-get update -q && sudo apt-get install -yq musl-tools
       - run: cargo test --locked
+      # con musl non dipende dalle librerie del sistema: lo stesso file va su ogni distribuzione
+      - run: cargo build --release --locked --target "$BERSAGLIO"
+      - name: Si apre e risponde, anche su una distribuzione spoglia
+        run: |
+          mkdir -p prova/output && cp "target/$BERSAGLIO/release/troupe" prova/
+          if ldd prova/troupe 2>&1 | grep -q "=>"; then echo "Dipende da librerie del sistema"; exit 1; fi
+          docker run --rm -d --name prova --network host -v "$PWD/prova:/troupe" -w /troupe -e TROUPE_PORTA=8790 -e BROWSER=true alpine ./troupe
+          for n in 1 2 3 4 5 6 7 8 9 10; do curl -sf localhost:8790/api/stato > /dev/null && break; sleep 1; done
+          curl -sf -H "Accept-Language: de" localhost:8790/lingua.js | head -1 | grep -q '"de"'
+          curl -sf localhost:8790/api/archivio/servizi?tipo=scrittura | head -c 200
+          docker stop prova
+      - run: tar -czf "target/Troupe-linux-${{ matrix.nome }}.tar.gz" -C "target/$BERSAGLIO/release" troupe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Troupe-linux-${{ matrix.nome }}
+          path: troupe-rs/target/Troupe-linux-${{ matrix.nome }}.tar.gz
+          if-no-files-found: error
 
   pubblica:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows]
+    needs: [mac, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,6 +119,6 @@ jobs:
         with:
           pattern: Troupe-*
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" Troupe-mac.dmg Troupe.exe --repo "$GITHUB_REPOSITORY" --title "Troupe ${GITHUB_REF_NAME#v}" --notes "Per Mac scarica Troupe-mac.dmg, per Windows Troupe.exe. Come si apre la prima volta è scritto nel README."
+      - run: gh release create "$GITHUB_REF_NAME" Troupe-* Troupe.exe --repo "$GITHUB_REPOSITORY" --title "Troupe ${GITHUB_REF_NAME#v}" --notes "Mac: Troupe-mac.dmg. Windows: Troupe.exe. Linux: Troupe-linux-x64.tar.gz, or arm64 for ARM computers. The README explains how to open it the first time."
         env:
           GH_TOKEN: ${{ github.token }}

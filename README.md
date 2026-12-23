@@ -2,7 +2,7 @@
 
 **Tell it an idea, and a crew of AI agents turns it into a video.**
 
-Troupe is a desktop app for Mac and Windows. Instead of sending one prompt to one video model, it works the way a film crew does: a screenwriter writes the story, a director breaks it into shots, a cinematographer decides the look, a script supervisor checks that everything matches. You read, correct and approve along the way, and only then does it draw, shoot, add sound and edit.
+Troupe is a desktop app for Mac, Windows and Linux. Instead of sending one prompt to one video model, it works the way a film crew does: a screenwriter writes the story, a director breaks it into shots, a cinematographer decides the look, a script supervisor checks that everything matches. You read, correct and approve along the way, and only then does it draw, shoot, add sound and edit.
 
 ![Starting a new film in Troupe](docs/new-film.png)
 
@@ -20,19 +20,26 @@ From the [latest release](https://github.com/FlamelP/troupe/releases/latest):
 |---|---|---|
 | **Mac** | `Troupe-mac.dmg` | macOS 12 or later, Apple silicon or Intel |
 | **Windows** | `Troupe.exe` | Windows 10 or 11, 64-bit |
+| **Linux** | `Troupe-linux-x64.tar.gz` | Any 64-bit distribution (`arm64` for ARM computers) |
 
 **On a Mac**, open the file and drag Troupe to Applications. macOS blocks it the first time because it isn't signed with an Apple certificate: go to System Settings, Privacy & Security, and click *Open Anyway*.
 
 **On Windows** there is nothing to install, just open `Troupe.exe`. If you see "Windows protected your PC", click *More info*, then *Run anyway*. If no window appears, install [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), which most PCs already have.
+
+**On Linux**, extract the file and run it. Troupe opens in your browser; press Ctrl+C in the terminal to quit.
+
+```bash
+tar -xzf Troupe-linux-x64.tar.gz
+./troupe
+```
 
 You also need **ffmpeg** to edit the film, mix the sound and check the clips:
 
 ```bash
 brew install ffmpeg      # Mac
 winget install ffmpeg    # Windows
+sudo apt install ffmpeg  # Debian, Ubuntu
 ```
-
-On Linux, [build it from source](#build-from-source).
 
 ## Your first film
 
@@ -89,8 +96,9 @@ You can also use none of them for images and video: Troupe writes the prompts, y
 |---|---|
 | **Mac** | `~/Library/Application Support/Troupe` |
 | **Windows** | `%APPDATA%\Troupe` |
+| **Linux** | `~/.local/share/troupe` |
 
-Your API keys are in there too, so don't share the folder. To pass a film to someone, use **Export**.
+If you already have an `output` folder next to the program, Troupe uses that instead. Your API keys are in there too, so don't share the folder. To pass a film to someone, use **Export**.
 
 ## Build from source
 
