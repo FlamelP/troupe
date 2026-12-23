@@ -95,7 +95,8 @@ jobs:
           if ldd prova/troupe 2>&1 | grep -q "=>"; then echo "Dipende da librerie del sistema"; exit 1; fi
           docker run --rm -d --name prova --network host -v "$PWD/prova:/troupe" -w /troupe -e TROUPE_PORTA=8790 -e BROWSER=true alpine ./troupe
           for n in 1 2 3 4 5 6 7 8 9 10; do curl -sf localhost:8790/api/stato > /dev/null && break; sleep 1; done
-          curl -sf -H "Accept-Language: de" localhost:8790/lingua.js | head -1 | grep -q '"de"'
+          curl -sf -H "Accept-Language: de" localhost:8790/lingua.json | grep '"lingua": "de"' > /dev/null
+          curl -sfI localhost:8790/pagina_bg.wasm | grep -i 'application/wasm'
           curl -sf localhost:8790/api/archivio/servizi?tipo=scrittura | head -c 200
           docker stop prova
       - run: tar -czf "target/Troupe-linux-${{ matrix.nome }}.tar.gz" -C "target/$BERSAGLIO/release" troupe
