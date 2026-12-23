@@ -29,7 +29,7 @@ def prezzo(modello: str) -> tuple[float, float] | None:
 
 
 def registra(fornitore: str, modello: str, entrata: int, uscita: int, progetto: str | None) -> None:
-    p = prezzo(modello)
+    p = (0, 0) if fornitore in ("locale", "claude-code", "codex") else prezzo(modello)  # sul tuo computer e con un abbonamento non si paga a token
     riga = {"quando": time.time(), "mese": time.strftime("%Y-%m"), "fornitore": fornitore, "modello": modello,
             "entrata": entrata, "uscita": uscita, "progetto": progetto,
             "dollari": round((entrata * p[0] + uscita * p[1]) / 1_000_000, 6) if p else None}

@@ -1,8 +1,10 @@
 """Motori di generazione video e immagini.
 
-Troupe non parla direttamente con Higgsfield: parla con un "motore". Oggi ce ne sono tre:
+Troupe non parla direttamente con Higgsfield: parla con un "motore". Oggi ce ne sono cinque:
 - Higgsfield · API: chiave API e credito prepagato in dollari;
 - Higgsfield · abbonamento: il programma ufficiale `higgsfield` collegato al tuo account, crediti del piano;
+- Troupe: modelli gratuiti scaricati dalla pagina Modelli, girano sul tuo computer senza altri programmi;
+- ComfyUI: modelli gratuiti che girano sul tuo computer, uno per ogni flusso in troupe/flussi;
 - A mano: Troupe ti dà i prompt, tu generi dove vuoi e ricarichi le clip.
 Per aggiungerne un altro (Runway, Luma, fal.ai...) basta scrivere una classe qui sotto e registrarla in MOTORI.
 
@@ -13,15 +15,24 @@ Ogni motore sa:
 - generare una clip (`genera_video`) e un'immagine di storyboard (`genera_immagine`).
 """
 
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import fermate
+import flussi
+import modelli
+import visivi
 
 CACHE = Path(__file__).parent / "cache"
 DURATA_CACHE = 24 * 3600  # il catalogo si rilegge una volta al giorno, o quando premi Aggiorna
@@ -80,6 +91,8 @@ class Motore:
     descrizione = ""
     # (variabile d'ambiente, etichetta, aiuto)
     chiavi: list[tuple[str, str, str]] = []
+    opzioni: list[tuple[str, str, str]] = []  # come le chiavi, ma non segrete (un indirizzo)
+    accesso = "locale"  # come ci si arriva: "locale", "abbonamento" o "api"
     manuale = False  # True: le clip le genera l'utente e le ricarica in Troupe
     audio = False  # True: sa fare anche voci e suoni, per l'audio a parte
 
@@ -136,7 +149,8 @@ class Motore:
 
 class Higgsfield(Motore):
     id = "higgsfield"
-    nome = "Higgsfield · API"
+    accesso = "api"
+    nome = "Higgsfield, API"
     descrizione = "Con la chiave API e il credito prepagato in dollari della console di Higgsfield."
     chiavi = [("HF_KEY", "Chiave Higgsfield", "Nel formato chiave:segreto, dalla sezione API di console.higgsfield.ai.")]
     DOCS = "https://docs.higgsfield.ai/docs/models/"
@@ -297,7 +311,8 @@ class Higgsfield(Motore):
 class HiggsfieldAbbonamento(Motore):
     audio = True
     id = "higgsfield-abbonamento"
-    nome = "Higgsfield · abbonamento"
+    accesso = "abbonamento"
+    nome = "Higgsfield, abbonamento"
     descrizione = "Con il tuo account e i crediti del piano, tramite il programma ufficiale di Higgsfield."
     _stato_cache: tuple[float, dict] | None = None
     _costi: dict = {}
@@ -325,7 +340,7 @@ class HiggsfieldAbbonamento(Motore):
         try:
             conto = self._esegui("account", "status", attesa=30)
             stato = {"collegato": True, "saldo": conto.get("credits"),
-                     "testo": f"Collegato · piano {conto.get('subscription_plan_type') or '?'}"}
+                     "testo": f"Collegato, piano {conto.get('subscription_plan_type') or '?'}"}
         except Exception as e:
             stato = {"collegato": False, "saldo": None, "testo": f"Non collegato: {e}"}
         HiggsfieldAbbonamento._stato_cache = (time.time(), stato)
@@ -548,6 +563,279 @@ class HiggsfieldAbbonamento(Motore):
 
 
 # ---------------------------------------------------------------------------
+# I modelli scaricati da Troupe: nessun altro programma da installare
+# ---------------------------------------------------------------------------
+
+
+class SulComputer(Motore):
+    id = "troupe"
+    nome = "Il tuo computer"
+    descrizione = "I modelli gratuiti che scarichi dalla pagina Modelli. Niente crediti: il tempo dipende dal tuo computer."
+    opzioni = [("TROUPE_LOCALE_RISOLUZIONE", "Risoluzione delle clip sul tuo computer",
+                "Svelta gira a circa 480p, piena a 720p: più del doppio dei pixel, quindi molto più lenta. Senza una scelta decide Troupe in base alla memoria.")]
+    AREE = {"svelta": 832 * 480, "piena": 1280 * 704}
+    AREA_TAVOLA = 1024 * 1024
+
+    def configurato(self) -> bool:
+        return any(m["tipo"] in ("immagini", "video") for m in modelli.scaricati())
+
+    def stato(self) -> dict:
+        quanti = {t: len(modelli.scaricati(t)) for t in ("immagini", "video")}
+        frase = " e ".join(f"{n} per {'le immagini' if t == 'immagini' else 'i video'}" for t, n in quanti.items() if n)
+        return {"collegato": bool(frase), "saldo": None, "testo": f"Modelli scaricati: {frase}" if frase else "Ancora nessun modello per immagini o video"}
+
+    def catalogo(self, forza: bool = False) -> dict:
+        catalogo = {"video": [], "immagini": [], "aggiornato": time.time()}
+        for m in modelli.scaricati():
+            if m["tipo"] not in catalogo:
+                continue
+            fam = visivi.famiglia(m["famiglia"])
+            catalogo[m["tipo"]].append({
+                "id": m["id"], "nome": m["nome"], "durate": fam.get("durate", []), "formati": flussi.FORMATI,
+                "da_immagine": m["id"] if fam.get("partenza") else None, "campo_immagine": fam.get("partenza"), "fine": bool(fam.get("fine")),
+                "riferimenti": bool(fam.get("riferimenti")), "max_riferimenti": fam.get("riferimenti", 0), "con_partenza": "insieme"})
+        return catalogo
+
+    def _area(self) -> int:
+        scelta = os.getenv("TROUPE_LOCALE_RISOLUZIONE") or ("piena" if modelli.memoria() > 40 * 10**9 else "svelta")
+        return self.AREE.get(scelta, self.AREE["svelta"])
+
+    @staticmethod
+    def _genera(id_modello: str, uscita: Path, log, **richiesta) -> bool:
+        log("   … in lavorazione sul tuo computer")
+        try:
+            modelli.genera(id_modello, uscita, log, **richiesta)
+            return True
+        except RuntimeError as e:
+            log(f"   ⚠️  {str(e)[:1].upper()}{str(e)[1:]}")
+            return False
+
+    def genera_immagine(self, id_modello, prompt, formato, file, log=print, riferimenti=()) -> bool:
+        provvisorio = file.with_name(f"{file.stem}_grezza{file.suffix}")  # quella di prima resta finché la nuova non è pronta
+        fatta = self._genera(id_modello, provvisorio, log, prompt=prompt, dimensioni=visivi.misure(formato, self.AREA_TAVOLA),
+                             riferimenti=[str(r) for r in riferimenti])
+        if fatta:
+            provvisorio.replace(file)
+        provvisorio.unlink(missing_ok=True)
+        return fatta
+
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
+                     muto=False, qualita="", voce=None) -> bool:
+        if not shutil.which("ffmpeg"):
+            log("   ⚠️  Per girare sul tuo computer serve ffmpeg: installalo e riprova")
+            return False
+        info = modelli.trova(id_modello)
+        fam = visivi.famiglia(info["famiglia"]) if info and info["famiglia"] else None
+        if not fam:
+            log("   ⚠️  Il modello scelto non è più sul computer: scaricane uno dalla pagina Modelli")
+            return False
+        if fam["partenza"] == "serve" and not immagine:
+            log("   ⚠️  Questo modello parte sempre da un'immagine: fai prima la tavola e tieni acceso «Parti dallo storyboard»")
+            return False
+        if immagine:
+            log("   🖼️  Parto dallo storyboard come primo fotogramma")
+        secondi = piu_vicino(durata, fam["durate"])
+        if secondi != durata:
+            log(f"   ⏱️  Questo modello arriva a {fam['durate'][-1]} secondi: la clip ne dura {secondi} invece di {durata}")
+        grezzo = file.with_name(f"{file.stem}_grezzo.avi")
+        try:
+            if not self._genera(id_modello, grezzo, log, prompt=prompt, dimensioni=visivi.misure(formato, self._area(), fam["multiplo"]), secondi=secondi,
+                                partenza=str(immagine or ""), fine=str(fine or "")):
+                return False
+            pronto = file.with_name(f"{file.stem}_grezzo.mp4")
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(grezzo), *(["-c:a", "aac"] if fam.get("audio") and not muto else ["-an"]), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", str(pronto)],
+                           check=True, capture_output=True)
+            pronto.replace(file)
+            return True
+        except subprocess.CalledProcessError as e:
+            log(f"   ⚠️  Non riesco a salvare il video: {e.stderr.decode(errors='replace')[-200:]}")
+            return False
+        finally:
+            for f in (grezzo, file.with_name(f"{file.stem}_grezzo.mp4")):
+                f.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# ComfyUI: i modelli gratuiti che girano sul computer dell'utente (Windows, Linux, Mac) o su uno della sua rete
+# ---------------------------------------------------------------------------
+
+
+class ComfyUI(Motore):
+    id = "comfyui"
+    nome = "ComfyUI sul tuo computer"
+    descrizione = ("Modelli gratuiti che girano sul tuo computer, senza crediti. Ogni modello è un flusso di ComfyUI: "
+                   "provalo lì, esportalo con «File → Export (API)» e aggiungilo qui sotto.")
+    opzioni = [("TROUPE_COMFYUI_URL", "Indirizzo di ComfyUI", "Vuoto = http://127.0.0.1:8188. L'app desktop di ComfyUI usa di solito la porta 8000.")]
+    PAUSA = 2.0
+    _stato_cache: tuple[float, str, dict] | None = None
+
+    @staticmethod
+    def indirizzo() -> str:
+        return (os.getenv("TROUPE_COMFYUI_URL") or "http://127.0.0.1:8188").strip().rstrip("/")
+
+    def _chiama(self, percorso: str, dati: bytes | None = None, tipo: str = "application/json", attesa: float = 30) -> bytes:
+        richiesta = urllib.request.Request(self.indirizzo() + percorso, dati, {"Content-Type": tipo} if dati else {})
+        with urllib.request.urlopen(richiesta, timeout=attesa) as risposta:
+            return risposta.read()
+
+    def configurato(self) -> bool:
+        return self.stato()["collegato"]
+
+    def stato(self) -> dict:
+        # la pagina lo chiede spesso: teniamo la risposta qualche secondo
+        cache = ComfyUI._stato_cache
+        if cache and time.time() - cache[0] < 5 and cache[1] == self.indirizzo():
+            return cache[2]
+        try:
+            sistema = json.loads(self._chiama("/system_stats", attesa=2))
+            scheda = next((d.get("name", "") for d in sistema.get("devices", [])), "")
+            esito = {"collegato": True, "saldo": None, "testo": "ComfyUI è aperto" + (f" ({scheda})" if scheda else "")}
+        except (OSError, ValueError):
+            esito = {"collegato": False, "saldo": None, "testo": f"ComfyUI non risponde su {self.indirizzo()}: aprilo e riprova"}
+        ComfyUI._stato_cache = (time.time(), self.indirizzo(), esito)
+        return esito
+
+    def catalogo(self, forza: bool = False) -> dict:
+        catalogo = {"video": [], "immagini": [], "aggiornato": time.time(), "scartati": []}
+        for voce in flussi.elenco():
+            punti = voce["punti"]
+            if not punti:
+                catalogo["scartati"].append({"nome": voce["nome"], "errore": voce["errore"]})
+                continue
+            catalogo[punti["tipo"]].append({
+                "id": voce["nome"], "nome": voce["nome"], "durate": flussi.durate(punti),
+                "formati": flussi.FORMATI if punti["misure"] else [],
+                "da_immagine": voce["nome"] if punti["partenza"] else None, "campo_immagine": punti["partenza"],
+                "fine": bool(punti["fine"]), "riferimenti": bool(punti["riferimenti"]),
+                "max_riferimenti": len(punti["riferimenti"]), "con_partenza": "insieme",
+            })
+        return catalogo
+
+    def _carica(self, immagine: Path) -> str:
+        """Manda un'immagine a ComfyUI e restituisce il nome con cui il flusso la ritrova."""
+        confine = uuid.uuid4().hex
+        # un nome nuovo ogni volta: storyboard_01.jpg di due film diversi non devono confondersi
+        nome = f"troupe-{confine[:12]}{immagine.suffix}"
+        corpo = (f'--{confine}\r\nContent-Disposition: form-data; name="image"; filename="{nome}"\r\n'
+                 "Content-Type: application/octet-stream\r\n\r\n").encode() + immagine.read_bytes() + f"\r\n--{confine}--\r\n".encode()
+        risposta = json.loads(self._chiama("/upload/image", corpo, f"multipart/form-data; boundary={confine}", attesa=60))
+        return "/".join(p for p in (risposta.get("subfolder"), risposta["name"]) if p)
+
+    @staticmethod
+    def _spiega(errore: urllib.error.HTTPError) -> str:
+        """ComfyUI dice nodo per nodo cosa non va: di solito manca il file di un modello o un nodo aggiuntivo."""
+        testo = errore.read().decode(errors="replace")
+        try:
+            risposta = json.loads(testo)
+            motivi = [f"{n.get('class_type', '')}: {e.get('message', '')} {e.get('details', '')}".strip()
+                      for n in (risposta.get("node_errors") or {}).values() for e in n.get("errors", [])]
+            generale = risposta.get("error") or ""
+            return "; ".join(motivi) or (generale.get("message", "") if isinstance(generale, dict) else str(generale)) or testo[:300]
+        except (ValueError, AttributeError):
+            return testo[:300]
+
+    def _genera(self, flusso: dict, file: Path, log) -> bool:
+        lavoro = json.loads(self._chiama("/prompt", json.dumps({"prompt": flusso, "client_id": uuid.uuid4().hex}).encode()))["prompt_id"]
+        log("   … in lavorazione su ComfyUI, sul tuo computer")
+        assente = 0
+        while True:  # nessun limite di tempo: dura quanto serve, e «Ferma» lo interrompe
+            time.sleep(self.PAUSA)
+            if fermate.richiesta():
+                self._ritira(lavoro)
+                raise fermate.Interrotto
+            try:
+                esito = json.loads(self._chiama(f"/history/{lavoro}")).get(lavoro)
+                coda = {} if esito else json.loads(self._chiama("/queue"))
+            except OSError:
+                assente += 1  # sotto sforzo può non rispondere per un po'
+                if assente >= 30:
+                    log("   ⚠️  ComfyUI non risponde più: forse si è chiuso perché la memoria non bastava")
+                    return False
+                continue
+            if not esito:
+                in_coda = any(voce[1] == lavoro for elenco in coda.values() for voce in elenco)
+                assente = 0 if in_coda else assente + 1
+                if assente >= 5:
+                    log("   ⚠️  ComfyUI ha perso il lavoro: è stato annullato o riavviato")
+                    return False
+                continue
+            stato = esito.get("status") or {}
+            if stato.get("status_str") == "error":
+                motivo = next((m[1].get("exception_message", "") for m in stato.get("messages", []) if m[0] == "execution_error"), "")
+                log(f"   ⚠️  ComfyUI si è fermato: {motivo.strip() or 'lavoro interrotto'}")
+                return False
+            return self._scarica(esito.get("outputs") or {}, file, log)
+
+    def _ritira(self, lavoro: str) -> None:
+        """Toglie il lavoro dalla coda; se è già partito lo ferma, senza toccare quelli degli altri."""
+        with contextlib.suppress(OSError, ValueError, RuntimeError):
+            in_corso = any(voce[1] == lavoro for voce in json.loads(self._chiama("/queue")).get("queue_running", []))
+            indirizzo, corpo = ("/interrupt", {"prompt_id": lavoro}) if in_corso else ("/queue", {"delete": [lavoro]})
+            self._chiama(indirizzo, json.dumps(corpo).encode())
+
+    def _scarica(self, uscite: dict, file: Path, log) -> bool:
+        trovati = [f for nodo in uscite.values() for valore in nodo.values() if isinstance(valore, list)
+                   for f in valore if isinstance(f, dict) and f.get("filename")]
+        video = file.suffix == ".mp4"
+        adatti = [f for f in trovati if (Path(f["filename"]).suffix.lower() in (".mp4", ".webm", ".mov", ".mkv", ".webp", ".gif")) == video]
+        if not adatti:
+            log("   ⚠️  Il flusso ha finito senza salvare " + ("un video" if video else "un'immagine"))
+            return False
+        scelto = next((f for f in adatti if f.get("type") == "output"), adatti[0])  # prima i salvati, poi le anteprime
+        indirizzo = "/view?" + urllib.parse.urlencode({k: scelto.get(k, "") for k in ("filename", "subfolder", "type")})
+        dati = self._chiama(indirizzo, attesa=300)
+        estensione = Path(scelto["filename"]).suffix.lower()
+        if not video or estensione == ".mp4":
+            file.write_bytes(dati)
+            return True
+        grezzo = file.with_name(f"{file.stem}_grezzo{estensione}")
+        grezzo.write_bytes(dati)
+        try:
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(grezzo), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(file)],
+                           check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError):
+            log(f"   ⚠️  Non riesco a convertire il video {estensione} in mp4: nel flusso usa un nodo che salva mp4, e controlla ffmpeg")
+            return False
+        grezzo.unlink()
+        return True
+
+    def _gira(self, id_modello: str, file: Path, log, prompt: str, formato: str, durata: int | None = None,
+              partenza: Path | None = None, fine: Path | None = None, riferimenti=()) -> bool:
+        try:
+            flusso = flussi.leggi(id_modello)
+            punti = flussi.analizza(flusso)
+            if punti["partenza"] and not partenza:
+                log("   ⚠️  Questo flusso parte da un'immagine: fai prima la tavola e tieni acceso «Parti dallo storyboard»")
+                return False
+            if punti["riferimenti"] and not riferimenti:
+                log("   ⚠️  Questo flusso vuole un'immagine di riferimento e qui non ce n'è: per la prima tavola usane uno che parte solo dal testo")
+                return False
+            carica = lambda f: self._carica(f) if f else None
+            pronto = flussi.prepara(flusso, prompt, formato, durata, carica(partenza if punti["partenza"] else None),
+                                    carica(fine if punti["fine"] else None),
+                                    [self._carica(f) for f in list(riferimenti)[:len(punti["riferimenti"])]])
+            return self._genera(pronto, file, log)
+        except FileNotFoundError:
+            log(f"   ⚠️  Il flusso «{id_modello}» non c'è più: scegline un altro in Modelli")
+        except urllib.error.HTTPError as e:
+            log(f"   ⚠️  ComfyUI ha rifiutato il flusso: {self._spiega(e)}")
+        except OSError as e:
+            log(f"   ⚠️  ComfyUI non risponde su {self.indirizzo()}: {getattr(e, 'reason', e)}")
+        except ValueError as e:
+            log(f"   ⚠️  Flusso «{id_modello}»: {e}")
+        return False
+
+    def genera_video(self, id_modello, prompt, formato, durata, file, immagine=None, log=print, riferimenti=(), fine=None,
+                     muto=False, qualita="", voce=None) -> bool:
+        if immagine and (self.modello(id_modello) or {}).get("da_immagine"):
+            log("   🖼️  Parto dallo storyboard come primo fotogramma")
+        return self._gira(id_modello, file, log, prompt, formato, durata, immagine, fine, riferimenti)
+
+    def genera_immagine(self, id_modello, prompt, formato, file, log=print, riferimenti=()) -> bool:
+        return self._gira(id_modello, file, log, prompt, formato, riferimenti=riferimenti)
+
+
+# ---------------------------------------------------------------------------
 # A mano: per generare sul sito (dove valgono anche le generazioni illimitate del piano) o in ChatGPT
 # ---------------------------------------------------------------------------
 
@@ -578,7 +866,7 @@ class Manuale(Motore):
         return False
 
 
-MOTORI: dict[str, Motore] = {m.id: m for m in (HiggsfieldAbbonamento(), Higgsfield(), Manuale())}
+MOTORI: dict[str, Motore] = {m.id: m for m in (HiggsfieldAbbonamento(), Higgsfield(), SulComputer(), ComfyUI(), Manuale())}
 
 
 def motore_predefinito() -> str:

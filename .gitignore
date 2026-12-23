@@ -7,3 +7,6 @@ output/
 .impeccable/hook.cache.json
 .impeccable/config.local.json
 troupe/cache/
+troupe/flussi/
+troupe/modelli/
+troupe/istruzioni.json

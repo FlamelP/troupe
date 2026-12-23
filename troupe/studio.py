@@ -19,7 +19,13 @@ import threading
 import time
 from pathlib import Path
 
+import audio
 import consumi
+import fermate
+import fornitori
+import istruzioni
+import tempi
+import testo_locale
 from motori import MOTORI, motore_predefinito
 
 try:
@@ -48,19 +54,19 @@ def log(messaggio: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Modello linguistico (Claude o OpenAI, scelto in base alla chiave presente)
+# Modello linguistico: Claude, OpenAI o uno locale (vedi testo_locale.py)
 # ---------------------------------------------------------------------------
 
 def ricarica_impostazioni() -> None:
     """Rilegge le impostazioni dall'ambiente: l'interfaccia web le cambia senza riavviare."""
-    global FORNITORE, CLAUDE_MODEL, OPENAI_MODEL, MOTORE_VIDEO, MODELLO_VIDEO, MODELLO_IMMAGINI, PARTI_DA_STORYBOARD
-    global CREDITI_PER_SECONDO, RITENTATIVI, RITENTATIVI_TAVOLE, AUDIO_A_PARTE, QUALITA_VIDEO, MODELLO_LABIALE
-    # "anthropic" o "openai"; vuoto = la prima che ha una chiave
+    global FORNITORE, MOTORE_VIDEO, MODELLO_VIDEO, MODELLO_IMMAGINI, PARTI_DA_STORYBOARD
+    global MOTORE_IMMAGINI, CREDITI_PER_SECONDO, RITENTATIVI, RITENTATIVI_TAVOLE, AUDIO_A_PARTE, QUALITA_VIDEO, MODELLO_LABIALE
+    # uno di fornitori.NOMI; vuoto = la prima che ha una chiave
     FORNITORE = (os.getenv("TROUPE_PROVIDER") or "").strip().lower()
-    CLAUDE_MODEL = os.getenv("TROUPE_CLAUDE_MODEL") or "claude-opus-5-5"
-    OPENAI_MODEL = os.getenv("TROUPE_OPENAI_MODEL") or "gpt-5"
     # I nomi HIGGSFIELD_* sono quelli delle prime versioni: li leggiamo ancora se ci sono.
     MOTORE_VIDEO = os.getenv("TROUPE_MOTORE_VIDEO") or motore_predefinito()
+    # Vuoto = lo stesso delle clip. Separati, si possono fare le tavole gratis sul proprio computer e girare altrove.
+    MOTORE_IMMAGINI = os.getenv("TROUPE_MOTORE_IMMAGINI") or MOTORE_VIDEO
     MODELLO_VIDEO = os.getenv("TROUPE_MODELLO_VIDEO") or os.getenv("HIGGSFIELD_VIDEO_MODEL") or ""
     MODELLO_IMMAGINI = os.getenv("TROUPE_MODELLO_IMMAGINI") or os.getenv("HIGGSFIELD_IMAGE_MODEL") or ""
     # Se il modello lo permette, la tavola dello storyboard diventa il primo fotogramma della clip.
@@ -79,34 +85,19 @@ def ricarica_impostazioni() -> None:
 
 ricarica_impostazioni()
 
-CHIAVI_FORNITORI = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
-NOMI_FORNITORI = {"anthropic": "Claude", "openai": "OpenAI"}
+CHIAVI_FORNITORI = fornitori.CHIAVI
+NOMI_FORNITORI = fornitori.NOMI
 
 
 def fornitore_attivo() -> str | None:
-    """L'AI scelta in Impostazioni, se ha la sua chiave; altrimenti la prima che ne ha una."""
+    """L'AI scelta nella pagina Modelli, se ha la sua chiave; altrimenti la prima che ne ha una."""
+    if FORNITORE == "locale":  # chi sceglie il locale non vuole che il film finisca, a pagamento, su un'altra AI
+        return "locale" if testo_locale.modello() else None
+    if FORNITORE in fornitori.ABBONAMENTI:
+        return FORNITORE
     if FORNITORE in CHIAVI_FORNITORI and os.getenv(CHIAVI_FORNITORI[FORNITORE]):
         return FORNITORE
     return next((f for f, chiave in CHIAVI_FORNITORI.items() if os.getenv(chiave)), None)
-
-
-def elenca_modelli(fornitore: str) -> list[dict]:
-    """I modelli che la chiave può usare, chiesti direttamente al fornitore."""
-    if fornitore == "anthropic":
-        import anthropic
-
-        modelli = anthropic.Anthropic().models.list(limit=100)
-        return [{"id": m.id, "nome": m.display_name or m.id} for m in modelli]
-    if fornitore == "openai":
-        from openai import OpenAI
-
-        # L'elenco OpenAI contiene anche audio, immagini, embedding...: teniamo solo i modelli di testo.
-        utili = re.compile(r"^(gpt-|chatgpt-|o\d)")
-        esclusi = re.compile(r"audio|realtime|tts|transcribe|image|embedding|search|moderation|instruct|codex")
-        modelli = sorted((m for m in OpenAI().models.list() if utili.match(m.id) and not esclusi.search(m.id)),
-                         key=lambda m: m.created, reverse=True)
-        return [{"id": m.id, "nome": m.id} for m in modelli]
-    raise ValueError(f"Fornitore sconosciuto: {fornitore}")
 
 
 TIPI_IMMAGINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}
@@ -114,6 +105,7 @@ TIPI_IMMAGINE = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png
 
 def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -> str:
     """Le immagini servono al controllo qualità (fotogrammi) e agli agenti che guardano i materiali."""
+    fermate.controlla()
     foto = [(TIPI_IMMAGINE.get(p.suffix.lower(), "image/jpeg"), base64.b64encode(p.read_bytes()).decode()) for p in immagini]
 
     fornitore = fornitore_attivo()
@@ -123,42 +115,52 @@ def chiedi_al_modello(sistema: str, messaggio: str, immagini: list[Path] = ()) -
         contenuto = [{"type": "image", "source": {"type": "base64", "media_type": t, "data": f}} for t, f in foto]
         contenuto.append({"type": "text", "text": messaggio})
         risposta = anthropic.Anthropic().messages.create(
-            model=CLAUDE_MODEL,
+            model=fornitori.modello("anthropic"),
             max_tokens=16000,
             system=sistema,
             messages=[{"role": "user", "content": contenuto}],
         )
-        consumi.registra("anthropic", CLAUDE_MODEL, risposta.usage.input_tokens, risposta.usage.output_tokens,
+        consumi.registra("anthropic", fornitori.modello("anthropic"), risposta.usage.input_tokens, risposta.usage.output_tokens,
                          getattr(_locale, "progetto", None))
         return "".join(b.text for b in risposta.content if b.type == "text")
 
-    if fornitore == "openai":
-        from openai import OpenAI
+    if fornitore in fornitori.API or fornitore in fornitori.ABBONAMENTI:
+        chiedi = fornitori.chiedi_api if fornitore in fornitori.API else fornitori.chiedi_abbonamento
+        testo, letti, scritti = chiedi(fornitore, sistema, messaggio, foto)
+        consumi.registra(fornitore, fornitori.modello(fornitore), letti, scritti, getattr(_locale, "progetto", None))
+        return testo
 
-        contenuto = [{"type": "image_url", "image_url": {"url": f"data:{t};base64,{f}"}} for t, f in foto]
-        contenuto.append({"type": "text", "text": messaggio})
-        risposta = OpenAI().chat.completions.create(
-            model=OPENAI_MODEL,
-            messages=[
-                {"role": "system", "content": sistema},
-                {"role": "user", "content": contenuto},
-            ],
-        )
-        if risposta.usage:
-            consumi.registra("openai", OPENAI_MODEL, risposta.usage.prompt_tokens, risposta.usage.completion_tokens,
-                             getattr(_locale, "progetto", None))
-        return risposta.choices[0].message.content
+    if fornitore == "locale":
+        testo, letti, scritti = testo_locale.chiedi(sistema, messaggio, foto)
+        consumi.registra("locale", testo_locale.modello(), letti, scritti, getattr(_locale, "progetto", None))
+        return testo
 
-    raise RuntimeError("Manca la chiave degli agenti: imposta ANTHROPIC_API_KEY oppure OPENAI_API_KEY.")
+    raise RuntimeError("Gli agenti non sono collegati: scegli chi scrive dalla pagina Modelli.")
 
 
 def estrai_json(testo: str):
     """I modelli a volte avvolgono il JSON in ```json ... ```: lo ripuliamo."""
+    testo = re.sub(r"<think>.*?</think>", "", testo, flags=re.DOTALL)  # il ragionamento di alcuni modelli locali
     blocco = re.search(r"```(?:json)?\s*(.*?)```", testo, re.DOTALL)
     if blocco:
         testo = blocco.group(1)
     inizio = min((i for i in (testo.find("{"), testo.find("[")) if i != -1), default=0)
-    return json.loads(testo[inizio:])
+    return json.JSONDecoder(strict=False).raw_decode(testo[inizio:])[0]  # ignora i commenti dopo il JSON
+
+
+def chiedi_json(sistema: str, messaggio: str, immagini: list[Path] = ()):
+    """La risposta già letta. I modelli locali sbagliano più spesso il formato, e riprovare non costa niente."""
+    tentativi = {"locale": 3, "anthropic": 1, "openai": 1}.get(fornitore_attivo(), 2)
+    for n in range(tentativi):
+        try:
+            risposta = estrai_json(chiedi_al_modello(sistema, messaggio, immagini))
+            if isinstance(risposta, dict):
+                return risposta
+            raise ValueError("la risposta non è un oggetto JSON")
+        except ValueError:
+            if n == tentativi - 1:
+                raise
+            log("   ↩️  Risposta scritta male: la richiedo")
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +169,7 @@ def estrai_json(testo: str):
 
 REGOLE_COMUNI = """Lavori in una troupe che prepara un video generato con AI.
 Ricevi la "bibbia di produzione" in JSON con il lavoro dei colleghi che ti precedono.
-Rispetta le loro scelte, aggiungi solo la tua parte e rispondi SOLO con JSON valido, senza commenti.
+Rispetta le loro scelte, aggiungi solo la tua parte.
 Le "impostazioni" e i "materiali" nella bibbia vengono dal cliente: rispettali, hanno la priorità sulle tue idee.
 Se ricevi immagini allegate, sono materiali del cliente: usale come riferimento preciso.
 Scrivi i contenuti in italiano, tranne dove ti viene chiesto l'inglese."""
@@ -200,7 +202,8 @@ fenomeni naturali enormi. Queste regole valgono più di ogni altra:
 
 def regole_tipo(bibbia_o_impostazioni: dict) -> str:
     impostazioni = bibbia_o_impostazioni.get("impostazioni", bibbia_o_impostazioni) or {}
-    return TIPI_VIDEO.get(impostazioni.get("tipo_video") or "racconto", ("", ""))[1]
+    tipo = impostazioni.get("tipo_video") or "racconto"
+    return istruzioni.testo(f"tipo_{tipo}") if TIPI_VIDEO.get(tipo, ("", ""))[1] else ""
 
 
 # "sostituisce": chiavi della bibbia che l'agente può riscrivere (revisori come script doctor e continuity).
@@ -427,6 +430,63 @@ Formato: {"note": [""], "prompt": {"inquadrature": [{"numero": 1, "durata_second
 ]
 
 
+# Tutto quello che si può riscrivere da Impostazioni, Avanzate. Il formato della risposta resta fuori.
+SOLO_JSON = "Rispondi SOLO con JSON valido, senza commenti."
+istruzioni.registra("regole", "Per tutti", "Regole comuni", REGOLE_COMUNI, SOLO_JSON)
+for _chiave, (_nome, _regole) in TIPI_VIDEO.items():
+    if _regole:
+        istruzioni.registra(f"tipo_{_chiave}", "Per tutti", f"Tipo di video: {_nome.lower()}", _regole)
+
+istruzioni.registra("produttore_domande", "Chi scrive il film", "Produttore, le domande", """Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
+(durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Non chiedere ciò che il cliente
+ha già deciso nelle impostazioni. Se non manca niente, nessuna domanda.""", """Formato: {"domande": ["..."]}""")
+istruzioni.registra("produttore_brief", "Chi scrive il film", "Produttore, il brief", """Scrivi il brief del progetto. Se il cliente non ha indicato durata o formato,
+scegli tu (default: 30 secondi, 16:9).""", """Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9", "stile": "",
+"tono": "", "pubblico": "", "piattaforma": "", "lingua_dialoghi": "", "riferimenti_visivi": ""}""")
+for _agente in AGENTI:
+    _come, _, _formato = _agente["compito"].partition("\nFormato:")
+    istruzioni.registra(_agente["chiave"], "Chi scrive il film", _agente["nome"], _come, "Formato:" + _formato)
+istruzioni.registra("produttore_modifiche", "Chi scrive il film", "Produttore, a chi affidare una modifica", """Il cliente chiede una modifica al film. Scegli l'agente che deve rifare il suo lavoro
+per primo: dopo di lui la catena si rifà da sola. Una modifica alla storia, alle azioni o alle scene va allo
+sceneggiatore; una alle battute al dialoghista; aspetto dei personaggi al casting; luoghi e costumi allo
+scenografo; inquadrature, durate e movimenti al regista; look e colori alla fotografia; luce alle luci;
+solo la formulazione dei prompt al prompt engineer. Nel dubbio, scegli il più a monte.""", """Formato: {"agente": "<chiave>", "motivo": "una frase per il cliente"}""")
+
+istruzioni.registra("controllo_tavole", "Chi controlla", "Controllo delle tavole", """Sei il controllo delle tavole di una troupe che genera video con AI. Ricevi la tavola (l'immagine da cui partirà
+la clip), quello che il regista ha chiesto per l'inizio dell'inquadratura e il prompt usato per generarla.
+La clip anima solo ciò che la tavola mostra: una tavola sbagliata diventa una clip sbagliata. Controlla, in quest'ordine:
+1. Scala: i riferimenti di scala hanno le proporzioni richieste (es. figure minuscole rispetto alla struttura), non solo
+   gli oggetti giusti. Senza nulla di dimensione nota in quadro la scala non si legge: è un difetto.
+2. Inizio: la tavola mostra l'INIZIO del movimento; in una rivelazione ciò che verrà rivelato non è già in vista,
+   nemmeno come spiraglio su un bordo.
+3. Piano e punto di vista: il piano, l'angolazione e la composizione sono quelli richiesti.
+4. Personaggi e luogo: quelli giusti, nello stato di inizio, con l'aspetto delle schede; niente scritte o artefatti.
+Boccia solo per difetti che peggiorano davvero la clip. Se la bocci, riscrivi il prompt dell'immagine (in inglese) per
+correggerli. I modelli di immagini ignorano misure e numeri ("a kilometer wide", "1/20 of the frame"): ottieni la scala
+con la composizione (camera molto lontana o molto in alto, teleobiettivo, figure ridotte a puntini in un angolo, la struttura
+che esce dai bordi del quadro, elementi noti accanto per confronto). Per nascondere, di' cosa tocca ogni bordo da cui
+spunta il segreto ("the wall runs past the right edge, no gap"). Tieni lo stile e le schede dei personaggi.
+""",
+                    """Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "primo_fotogramma_corretto": ""}""")
+istruzioni.registra("controllo_clip", "Chi controlla", "Controllo delle clip", """Sei il controllo qualità di una troupe che genera video con AI. Ricevi alcuni fotogrammi di una
+clip, il prompt usato e le schede dei personaggi. Giudica SOLO quello che chiede il prompt di questa inquadratura:
+i personaggi che non vi compaiono non devono esserci. Boccia la clip solo per difetti seri: volti o corpi deformati,
+mani sbagliate, personaggio diverso dalla scheda, azione non rispettata, testo illeggibile o artefatti evidenti.
+Se la bocci, riscrivi il prompt (in inglese, sotto i 1200 caratteri, senza nomi propri) per evitare il problema.
+""",
+                    """Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}""")
+
+istruzioni.registra("voci", "Chi fa voci e musica", "Casting delle voci", """Sei il casting delle voci. Per ogni personaggio scegli dall'elenco la voce più adatta per sesso, età e carattere
+(i nomi delle voci aiutano a capire se sono maschili o femminili). Personaggi diversi, voci diverse.""",
+                    """Rispondi SOLO con JSON: {"voci": {"<personaggio>": "<id della voce>"}}""")
+istruzioni.registra("musica", "Chi fa voci e musica", "Compositore", """Sei il compositore della colonna sonora. Descrivi IN INGLESE, in due o tre frasi, un solo brano strumentale adatto a tutto il film: genere, strumenti,
+ritmo in bpm, atmosfera e come cresce. Niente voci cantate, niente nomi di artisti, brani o personaggi. Se il cliente chiede qualcosa, comanda la sua richiesta.""",
+                    """Rispondi SOLO con JSON: {"musica": ""}""")
+istruzioni.registra("doppiaggio", "Chi fa voci e musica", "Adattatore dei dialoghi", """Sei l'adattatore dei dialoghi per il doppiaggio. Traduci ogni battuta come la direbbe davvero chi parla quella lingua, tenendo carattere e intenzione.
+Deve durare quanto l'originale: stesso numero di sillabe, più o meno, e mai più lunga dei secondi indicati. I nomi propri restano.""",
+                    """Rispondi SOLO con JSON: {"battute": [{"numero": 1, "testo": ""}]}""")
+
+
 # ---------------------------------------------------------------------------
 # Materiali del cliente: foto di personaggi e luoghi, moodboard, prodotto, documenti
 # ---------------------------------------------------------------------------
@@ -441,7 +501,7 @@ USI_MATERIALE = {
 MAX_IMMAGINI_PER_AGENTE = 8
 
 
-def aggiungi_materiale(cartella: Path, nome: str, dati: bytes, uso: str, nota: str = "") -> dict:
+def aggiungi_materiale(cartella: Path, nome: str, dati: bytes, uso: str, nota: str = "", personaggio: str = "") -> dict:
     """Salva il file in <progetto>/materiali e restituisce la voce da mettere nella bibbia."""
     materiali = cartella / "materiali"
     materiali.mkdir(parents=True, exist_ok=True)
@@ -454,6 +514,8 @@ def aggiungi_materiale(cartella: Path, nome: str, dati: bytes, uso: str, nota: s
     file.write_bytes(dati)
 
     voce = {"file": file.name, "uso": uso if uso in USI_MATERIALE else "documento", "nota": nota, "tipo": "altro"}
+    if personaggio:
+        voce["personaggio"] = personaggio
     if estensione in TIPI_IMMAGINE or estensione in (".heic", ".heif"):
         voce["tipo"] = "immagine"
         # Copia leggera per gli agenti: le foto del telefono superano i limiti dei modelli.
@@ -509,19 +571,20 @@ def contesto_cliente(impostazioni: dict | None, materiali: list[dict] | None) ->
 
 def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | None = None) -> None:
     log(f"🎬 {agente['nome']} al lavoro...")
-    lavoro = {k: v for k, v in bibbia.items() if k != "ultima_modifica"}  # la cronologia non serve agli agenti
+    lavoro = {k: v for k, v in bibbia.items() if k not in ("ultima_modifica", "da_riportare")}  # la cronologia non serve agli agenti
     messaggio = "BIBBIA DI PRODUZIONE:\n" + json.dumps(lavoro, ensure_ascii=False, indent=2)
 
     immagini, didascalie = [], []
-    for voce in bibbia.get("materiali", []):
-        if cartella and voce["tipo"] == "immagine" and voce["uso"] in agente.get("vede", []):
+    viste = [v for v in bibbia.get("materiali", []) if v["tipo"] == "immagine" and v["uso"] in agente.get("vede", [])]
+    for voce in a_giro(viste, lambda v: v.get("personaggio") or v["file"]):
+        if cartella:
             percorso = immagine_per_agenti(cartella, voce)
             if percorso and len(immagini) < MAX_IMMAGINI_PER_AGENTE:
                 immagini.append(percorso)
                 didascalie.append(f"Immagine {len(immagini)}: {USI_MATERIALE[voce['uso']]}"
-                                  + (f" – {voce['nota']}" if voce.get("nota") else ""))
-    if didascalie:
-        messaggio += "\n\nIMMAGINI ALLEGATE DAL CLIENTE (nell'ordine):\n" + "\n".join(didascalie)
+                                  + (f" {voce['personaggio']}" if voce.get("personaggio") else "") + (f" – {voce['nota']}" if voce.get("nota") else ""))
+    allegate = "\n\nIMMAGINI ALLEGATE DAL CLIENTE (nell'ordine):\n" + "\n".join(didascalie) if didascalie else ""
+    messaggio += allegate
 
     if agente["chiave"] in ("regia", "prompt", "supervisione", "continuity") and (vincoli := vincoli_video()):
         messaggio += f"\n\n{vincoli}"
@@ -530,10 +593,14 @@ def esegui_agente(agente: dict, bibbia: dict, nota: str = "", cartella: Path | N
                       "nessuna parola in altre lingue, nessun sottotitolo.")
     if nota:
         messaggio += f"\n\nRICHIESTA DI MODIFICA DEL CLIENTE (ha la priorità):\n{nota}"
-    sistema = f"{REGOLE_COMUNI}\n\nIl tuo ruolo: {agente['nome']}.\n{agente['compito']}"
+    sistema = f"{istruzioni.completa('regole')}\n\nIl tuo ruolo: {agente['nome']}.\n{istruzioni.completa(agente['chiave'])}"
     if regole := regole_tipo(bibbia):
         sistema += f"\n\n{regole}"
-    risultato = estrai_json(chiedi_al_modello(sistema, messaggio, immagini))
+    try:
+        risultato = chiedi_json(sistema, messaggio, immagini)
+    except testo_locale.SenzaVista as e:
+        log(f"   🙈 {e}: {agente['nome']} lavora senza le foto del cliente")
+        risultato = chiedi_json(sistema, messaggio.replace(allegate, ""))
     if list(risultato) == [agente["chiave"]] and isinstance(risultato[agente["chiave"]], dict):
         risultato = risultato[agente["chiave"]]  # a volte il modello incarta la risposta: {"regia": {...}}
     for chiave in agente.get("sostituisce", []):
@@ -591,7 +658,7 @@ def descrizioni_brevi(bibbia: dict) -> dict[str, str]:
         sistema = ("Per ogni personaggio scrivi 3-6 parole in inglese che lo distinguono dagli altri a colpo d'occhio, "
                    'senza nomi propri (es. "the elf woman with silver hair"). Rispondi SOLO con JSON: {"<nome>": "<descrizione>"}')
         schede = {p["nome"]: p.get("scheda_visiva_en", "") for p in personaggi}
-        risposta = estrai_json(chiedi_al_modello(sistema, json.dumps(schede, ensure_ascii=False)))
+        risposta = chiedi_json(sistema, json.dumps(schede, ensure_ascii=False))
         for p in mancanti:
             if isinstance(risposta, dict) and risposta.get(p["nome"]):
                 p["descrizione_breve_en"] = str(risposta[p["nome"]])
@@ -625,9 +692,28 @@ def togli_nomi(bibbia: dict) -> None:
                 i[campo] = nuovo
 
 
-def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, cartella: Path | None = None) -> None:
-    """Esegue la catena dall'agente `da` in poi. Con una nota, chi viene dopo si adegua alla modifica."""
-    for n, agente in enumerate(AGENTI[da:], da):
+# Cosa sta facendo ognuno, detto a chi guarda
+MESTIERE_IN_BREVE = {
+    "sceneggiatura": "Lo sceneggiatore scrive la storia", "dialoghi": "Il dialoghista scrive le battute", "script_doctor": "Lo script doctor rilegge il copione",
+    "casting": "Il casting descrive i personaggi", "art_department": "Lo scenografo prepara luoghi e costumi", "regia": "Il regista sceglie le inquadrature",
+    "fotografia": "La fotografia decide look e colori", "luci": "Il capo elettricista mette le luci", "prompt": "Il prompt engineer scrive i prompt",
+    "supervisione": "Il supervisore rivede la regia", "continuity": "La segretaria di edizione controlla che tutto torni",
+}
+
+
+def chi_scrive() -> str:
+    """Il modello degli agenti, per ricordare quanto ci mette."""
+    chi = fornitore_attivo()
+    return f"{chi}|{testo_locale.modello() if chi == 'locale' else fornitori.modello(chi)}" if chi else ""
+
+
+def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, cartella: Path | None = None, solo: list[str] | None = None) -> None:
+    """Esegue la catena dall'agente `da` in poi, o solo gli agenti di `solo`. Con una nota, chi viene dopo si adegua alla modifica."""
+    chi_lavora = [(n, a) for n, a in enumerate(AGENTI) if n >= da and (not solo or a["chiave"] in solo)]
+    pezzi = [(a["nome"], f"agente|{chi_scrive()}|{a['chiave']}") for _, a in chi_lavora]
+    for quale, (n, agente) in enumerate(chi_lavora, 1):
+        tempi.segna(quale, pezzi)
+        tempi.fa(MESTIERE_IN_BREVE[agente["chiave"]])
         if on_agente:
             on_agente(n)
         if not nota:
@@ -640,42 +726,28 @@ def lavora_troupe(bibbia: dict, da: int = 0, nota: str = "", on_agente=None, car
 
 def scegli_agente(nota: str, bibbia: dict) -> tuple[int, str]:
     """Il produttore legge la richiesta di modifica e la affida al primo agente che deve rifare il lavoro."""
-    ruoli = "\n".join(f"- {a['chiave']}: {a['nome']}. {a['compito'].splitlines()[0]}" for a in AGENTI)
-    sistema = REGOLE_COMUNI + f"""
-Il tuo ruolo: Produttore. Il cliente chiede una modifica al film. Scegli l'agente che deve rifare il suo lavoro
-per primo: dopo di lui la catena si rifà da sola. Una modifica alla storia, alle azioni o alle scene va allo
-sceneggiatore; una alle battute al dialoghista; aspetto dei personaggi al casting; luoghi e costumi allo
-scenografo; inquadrature, durate e movimenti al regista; look e colori alla fotografia; luce alle luci;
-solo la formulazione dei prompt al prompt engineer. Nel dubbio, scegli il più a monte.
-AGENTI:
-{ruoli}
-Formato: {{"agente": "<chiave>", "motivo": "una frase per il cliente"}}"""
-    risposta = estrai_json(chiedi_al_modello(sistema, f"RICHIESTA: {nota}\n\nTITOLO: {bibbia.get('brief', {}).get('titolo', '')}"))
+    ruoli = "\n".join(f"- {a['chiave']}: {a['nome']}. {istruzioni.testo(a['chiave']).splitlines()[0]}" for a in AGENTI)
+    sistema = (f"{istruzioni.completa('regole')}\n\nIl tuo ruolo: Produttore.\n{istruzioni.testo('produttore_modifiche')}\n"
+               f"AGENTI:\n{ruoli}\n{istruzioni.fisso('produttore_modifiche')}")
+    risposta = chiedi_json(sistema, f"RICHIESTA: {nota}\n\nTITOLO: {bibbia.get('brief', {}).get('titolo', '')}")
     chiavi = [a["chiave"] for a in AGENTI]
     indice = chiavi.index(risposta.get("agente")) if risposta.get("agente") in chiavi else 0
     return indice, str(risposta.get("motivo", ""))
 
 
 def domande_produttore(idea: str, impostazioni: dict | None = None, materiali: list[dict] | None = None) -> list[str]:
-    sistema = REGOLE_COMUNI + """
-Il tuo ruolo: Produttore. Leggi l'idea e fai al massimo 3 domande brevi su ciò che manca davvero
-(durata, formato verticale/orizzontale, tono, pubblico, piattaforma...). Non chiedere ciò che il cliente
-ha già deciso nelle impostazioni. Se non manca niente, nessuna domanda. Formato: {"domande": ["..."]}"""
+    sistema = f"{istruzioni.completa('regole')}\n\nIl tuo ruolo: Produttore.\n{istruzioni.completa('produttore_domande')}"
     sistema += f"\n\n{regole_tipo(impostazioni or {})}"
-    return estrai_json(chiedi_al_modello(sistema, f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}")).get("domande", [])
+    return chiedi_json(sistema, f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}").get("domande", [])
 
 
 def brief_produttore(idea: str, risposte: list[tuple[str, str]], impostazioni: dict | None = None,
                      materiali: list[dict] | None = None) -> dict:
-    sistema = REGOLE_COMUNI + """
-Il tuo ruolo: Produttore. Scrivi il brief del progetto. Se il cliente non ha indicato durata o formato,
-scegli tu (default: 30 secondi, 16:9).
-Formato: {"titolo": "", "logline": "", "durata_secondi": 30, "formato": "16:9", "stile": "",
-"tono": "", "pubblico": "", "piattaforma": "", "lingua_dialoghi": "", "riferimenti_visivi": ""}"""
+    sistema = f"{istruzioni.completa('regole')}\n\nIl tuo ruolo: Produttore.\n{istruzioni.completa('produttore_brief')}"
     sistema += f"\n\n{regole_tipo(impostazioni or {})}"
     domande_e_risposte = "\n".join(f"D: {d}\nR: {r}" for d, r in risposte)
     messaggio = f"IDEA: {idea}\n\n{contesto_cliente(impostazioni, materiali)}\n\n{domande_e_risposte}"
-    brief = estrai_json(chiedi_al_modello(sistema, messaggio))
+    brief = chiedi_json(sistema, messaggio)
     # Durata e formato decisi dal cliente non si discutono.
     for chiave in ("durata_secondi", "formato"):
         if (impostazioni or {}).get(chiave):
@@ -733,7 +805,7 @@ def script_markdown(b: dict) -> str:
         if i.get("battuta"):
             righe.append(f"> {i['battuta']}")
         righe.append(f"- **Luce:** {luci.get(n, '')}")
-        righe.append(f"- **Prompt Higgsfield:** `{prompt.get(n, '')}`")
+        righe.append(f"- **Prompt video:** `{prompt.get(n, '')}`")
         righe.append("")
 
     for chiave, titolo in (("script_doctor", "Note dello script doctor"), ("continuity", "Note di continuity")):
@@ -750,6 +822,10 @@ def script_markdown(b: dict) -> str:
 
 def motore():
     return MOTORI.get(MOTORE_VIDEO) or MOTORI["higgsfield"]
+
+
+def motore_immagini():
+    return MOTORI.get(MOTORE_IMMAGINI) or motore()
 
 
 def video_collegato() -> bool:
@@ -785,7 +861,13 @@ def configurazione() -> dict:
         "motore_nome": motore().nome,
         "video_collegato": video_collegato(),
         "motore_manuale": motore().manuale,
+        "motore_immagini": motore_immagini().id,
+        "motore_immagini_nome": motore_immagini().nome,
+        "immagini_collegate": motore_immagini().configurato(),
+        "motore_immagini_manuale": motore_immagini().manuale,
         "audio_a_parte": audio_a_parte(),
+        "audio": {ruolo: audio.attivo(ruolo) for ruolo in audio.RUOLI},
+        "audio_a_crediti": any(audio.attivo(r) and audio.scelto(r)[0].id == "higgsfield-abbonamento" for r in ("voci", "suoni")),
         "modello_video": MODELLO_VIDEO,
         "modello_immagini": MODELLO_IMMAGINI,
         "ffmpeg": bool(shutil.which("ffmpeg")),
@@ -799,30 +881,82 @@ def testo_inquadratura(bibbia: dict, numero: int) -> str:
     return " ".join(str(regia.get(k, "")) for k in ("azione", "battuta", "recitazione")) + " " + prompt.get("prompt", "")
 
 
-def riferimenti_visivi(bibbia: dict, cartella: Path, numero: int | None = None, massimo: int = 4) -> list[Path]:
-    """Le foto caricate dal cliente da passare al motore: il prodotto sempre, i personaggi solo se compaiono
-    nell'inquadratura. Il personaggio di una foto si riconosce dal nome scritto nella sua nota."""
-    testo = testo_inquadratura(bibbia, numero).lower() if numero is not None else None
-    nomi = [p["nome"] for p in bibbia.get("casting", {}).get("personaggi", []) or bibbia.get("sceneggiatura", {}).get("personaggi", [])]
-    parola = lambda nome: re.split(r"[\s,(]", nome.strip())[0].lower()  # "Fèixū (Fei)" -> "fèixū"
+def primo_nome(nome: str) -> str:
+    return re.split(r"[\s,(]", nome.strip())[0].lower()  # "Fèixū (Fei)" -> "fèixū"
+
+
+def nomi_personaggi(bibbia: dict) -> list[str]:
+    return [p["nome"] for p in bibbia.get("casting", {}).get("personaggi", []) or bibbia.get("sceneggiatura", {}).get("personaggi", [])]
+
+
+def compare(bibbia: dict, nome: str, numero: int) -> bool:
+    """Se un personaggio è in un'inquadratura: dal nome nella regia, o dalla descrizione breve che lo sostituisce nel prompt."""
+    testo = testo_inquadratura(bibbia, numero).lower()
+    breve = next((p.get("descrizione_breve_en") for p in bibbia.get("casting", {}).get("personaggi", []) if p["nome"] == nome), "")
+    return primo_nome(nome) in testo or bool(breve) and breve.lower() in testo
+
+
+def personaggi_della_foto(bibbia: dict, voce: dict) -> list[str]:
+    """Di chi è una foto: quella caricata nella sua scheda lo dice, per le altre vale il nome scritto nella nota."""
+    if voce["tipo"] != "immagine" or voce["uso"] != "personaggio":
+        return []
+    if voce.get("personaggio"):
+        return [voce["personaggio"]]
+    nota = (voce.get("nota") or "").lower()
+    return [n for n in nomi_personaggi(bibbia) if primo_nome(n) and primo_nome(n) in nota]
+
+
+def a_giro(voci: list[dict], di_chi) -> list[dict]:
+    """Quando le foto sono più dei posti: prima una a testa, poi la seconda di ciascuno."""
+    viste: dict = {}
+    turni = []
+    for voce in voci:
+        chi = di_chi(voce)
+        viste[chi] = viste.get(chi, 0) + 1
+        turni.append(viste[chi])
+    return [voce for _, _, voce in sorted(zip(turni, range(len(voci)), voci), key=lambda t: t[:2])]
+
+
+def foto_di_scena(bibbia: dict, cartella: Path, numero: int, massimo: int = 4, tieni_un_posto: bool = False) -> list[tuple[Path, str]]:
+    """Le foto caricate dal cliente da passare al motore, ognuna con chi mostra: il prodotto sempre, i personaggi solo se
+    compaiono nell'inquadratura. Quelle della stessa persona stanno vicine. `tieni_un_posto`: ne lascia uno per lo stile,
+    se c'è una foto in più dello stesso personaggio a cui rinunciare."""
+    brevi = {p["nome"]: p.get("descrizione_breve_en") for p in bibbia.get("casting", {}).get("personaggi", [])}
     foto = []
     for voce in bibbia.get("materiali", []):
         if voce["tipo"] != "immagine" or voce["uso"] not in ("personaggio", "prodotto"):
             continue
-        if voce["uso"] == "personaggio" and testo is not None:
-            nota = (voce.get("nota") or "").lower()
-            chi = [n for n in nomi if parola(n) and parola(n) in nota]
-            if not any(parola(n) in testo for n in chi):
-                continue  # personaggio non riconosciuto o assente da questa inquadratura
-        foto.append(immagine_per_agenti(cartella, voce))
-    return [f for f in foto if f][:massimo]
+        chi = "il prodotto"
+        if voce["uso"] == "personaggio":
+            chi = next((n for n in personaggi_della_foto(bibbia, voce) if compare(bibbia, n, numero)), None)
+        if chi and (file := immagine_per_agenti(cartella, voce)):
+            foto.append({"file": file, "chi": chi})
+    foto = a_giro(foto, lambda f: f["chi"])[:massimo]
+    persone = list(dict.fromkeys(f["chi"] for f in foto))
+    if tieni_un_posto and len(foto) == massimo > len(persone):
+        foto.pop()
+    foto.sort(key=lambda f: persone.index(f["chi"]))
+    return [(f["file"], "the product" if f["chi"] == "il prodotto" else brevi.get(f["chi"]) or f"character {persone.index(f['chi']) + 1}") for f in foto]
 
 
-def prompt_tavola(inquadratura: dict, formato: str, con_stile: bool = False) -> str:
+def riferimenti_visivi(bibbia: dict, cartella: Path, numero: int) -> list[Path]:
+    return [file for file, _ in foto_di_scena(bibbia, cartella, numero)]
+
+
+def legenda(foto: list[tuple[Path, str]]) -> str:
+    """Quale foto mostra chi: con più foto della stessa persona il modello non deve disegnarne due."""
+    righe = [f"Reference image {n}: {chi}." for n, (_, chi) in enumerate(foto, 1)]
+    ripetuti = {chi for _, chi in foto if [c for _, c in foto].count(chi) > 1}
+    return " ".join(righe) + "".join(f" All the images of {chi} show the SAME one subject from different angles: draw it only once." for chi in sorted(ripetuti))
+
+
+def prompt_tavola(inquadratura: dict, formato: str, con_stile: bool = False, foto: str = "") -> str:
     """La tavola è il primo fotogramma della clip (il video parte da lì): non il momento clou, l'inizio."""
     regole = (f"A single cinematic film still, {formato} frame: no collage, no split panels, no character sheet, no text, "
               "no subtitles, no lettering, no names painted on objects, no signs. Reference images, if any, are only for the characters' faces, bodies and costumes: "
               "never copy their composition, pose or background.")
+    if foto:
+        regole += f" {foto}"
     if con_stile:
         regole += (" Exception: the LAST reference image is a frame from this same film. Match exactly its rendering style, "
                    "level of realism, color palette, textures and lighting quality, so the two frames look shot by the same camera; "
@@ -841,7 +975,7 @@ def scelte(bibbia: dict, numeri: list[int] | None) -> list[dict]:
 def tavola_di_stile(bibbia: dict, cartella: Path, numero: int, foto: int) -> Path | None:
     """Una tavola già fatta (e aggiornata) fissa il look delle altre: un film, non quattro. Si prende la più vicina,
     che di solito è della stessa scena: stessi personaggi e stessa luce aiutano il modello a copiarne lo stile."""
-    info = motore().modello(MODELLO_IMMAGINI) if MODELLO_IMMAGINI else None
+    info = motore_immagini().modello(MODELLO_IMMAGINI) if MODELLO_IMMAGINI else None
     if not info or not info.get("riferimenti") or (info.get("max_riferimenti") is not None and foto + 1 > info["max_riferimenti"]):
         return None
     vecchie = superati(bibbia, cartella)
@@ -854,8 +988,8 @@ def tavola_di_stile(bibbia: dict, cartella: Path, numero: int, foto: int) -> Pat
 def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
     """Un'immagine per inquadratura: costa molto meno di un video e mostra subito se il look funziona.
     Restituisce quante tavole sono arrivate davvero."""
-    if not video_collegato() or not MODELLO_IMMAGINI:
-        log(f"ℹ️  Per lo storyboard collega {motore().nome} e scegli il modello per le immagini.")
+    if not motore_immagini().configurato() or not MODELLO_IMMAGINI:
+        log(f"ℹ️  Per lo storyboard collega {motore_immagini().nome} e scegli il modello per le immagini.")
         return 0
     formato = bibbia["brief"].get("formato", "16:9")
     fatte = 0
@@ -863,9 +997,15 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
     file_controllo = cartella / "controllo_tavole.json"
     rifatte = {i["numero"] for i in scelte(bibbia, numeri)}
     rapporto = [r for r in (json.loads(file_controllo.read_text()) if file_controllo.exists() else []) if r["inquadratura"] not in rifatte]
-    for i in scelte(bibbia, numeri):
+    da_fare = scelte(bibbia, numeri)
+    pezzi = [(f"Tavola {i['numero']}", f"tavola|{motore_immagini().id}|{MODELLO_IMMAGINI}|{os.getenv('TROUPE_LOCALE_RISOLUZIONE') or ''}") for i in da_fare]
+    for quale, i in enumerate(da_fare, 1):
+        tempi.segna(quale, pezzi)
         file = cartella / f"storyboard_{i['numero']:02d}.jpg"
-        foto = riferimenti_visivi(bibbia, cartella, i["numero"])
+        info = motore_immagini().modello(MODELLO_IMMAGINI) or {}
+        posti = info.get("max_riferimenti")
+        ritratti = foto_di_scena(bibbia, cartella, i["numero"], 6 if posti is None else min(6, posti), tieni_un_posto=True)
+        foto, chi_sono = [f for f, _ in ritratti], legenda(ritratti)
         if foto:
             log(f"   🧑 Foto di riferimento per questa inquadratura: {len(foto)}")
         stile = tavola_di_stile(bibbia, cartella, i["numero"], len(foto))
@@ -873,16 +1013,24 @@ def genera_storyboard(bibbia: dict, cartella: Path, numeri: list[int] | None = N
             log(f"   🎨 Stile preso dalla tavola {stile.name}")
             foto = [*foto, stile]
         for tentativo in range(1 + RITENTATIVI_TAVOLE):
+            fermate.controlla()
+            tempi.fa(f"Rifaccio la tavola {i['numero']}, tentativo {tentativo + 1} di {1 + RITENTATIVI_TAVOLE}" if tentativo else f"Disegno la tavola {i['numero']}")
             log(f"🖼️  Storyboard #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
-            if not motore().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato, bool(stile)), formato, file, log, foto):
+            if not motore_immagini().genera_immagine(MODELLO_IMMAGINI, prompt_tavola(i, formato, bool(stile), chi_sono), formato, file, log, foto):
                 log(f"   ❌ Tavola #{i['numero']} non arrivata")
+                tempi.fallito()
                 break
             log(f"   ✅ {file.name}")
             fatte += tentativo == 0
             if not controllo_attivo:
                 break
             log("   🔍 Controllo della tavola...")
-            esito = controllo_tavola(file, i, bibbia)
+            tempi.fa(f"Controllo la tavola {i['numero']}")
+            try:
+                esito = controllo_tavola(file, i, bibbia)
+            except testo_locale.SenzaVista as e:
+                log(f"   🙈 {e}: la tavola controllala tu")
+                break
             rapporto.append({"inquadratura": i["numero"], "tentativo": tentativo + 1, **esito})
             file_controllo.write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
             if esito.get("ok"):
@@ -904,28 +1052,13 @@ def controllo_tavola(tavola: Path, inquadratura: dict, bibbia: dict) -> dict:
     Restituisce l'esito e, se serve, un primo fotogramma riscritto per rifarla."""
     regia = next((r for r in bibbia.get("regia", {}).get("inquadrature", []) if r["numero"] == inquadratura["numero"]), {})
     richiesta = {k: regia.get(k) for k in ("funzione", "piano", "inizio", "movimento_camera", "riferimento_di_scala") if regia.get(k)}
-    sistema = f"""Sei il controllo delle tavole di una troupe che genera video con AI. Ricevi la tavola (l'immagine da cui partirà
-la clip), quello che il regista ha chiesto per l'inizio dell'inquadratura e il prompt usato per generarla.
-La clip anima solo ciò che la tavola mostra: una tavola sbagliata diventa una clip sbagliata. Controlla, in quest'ordine:
-1. Scala: i riferimenti di scala hanno le proporzioni richieste (es. figure minuscole rispetto alla struttura), non solo
-   gli oggetti giusti. Senza nulla di dimensione nota in quadro la scala non si legge: è un difetto.
-2. Inizio: la tavola mostra l'INIZIO del movimento; in una rivelazione ciò che verrà rivelato non è già in vista,
-   nemmeno come spiraglio su un bordo.
-3. Piano e punto di vista: il piano, l'angolazione e la composizione sono quelli richiesti.
-4. Personaggi e luogo: quelli giusti, nello stato di inizio, con l'aspetto delle schede; niente scritte o artefatti.
-Boccia solo per difetti che peggiorano davvero la clip. Se la bocci, riscrivi il prompt dell'immagine (in inglese) per
-correggerli. I modelli di immagini ignorano misure e numeri ("a kilometer wide", "1/20 of the frame"): ottieni la scala
-con la composizione (camera molto lontana o molto in alto, teleobiettivo, figure ridotte a puntini in un angolo, la struttura
-che esce dai bordi del quadro, elementi noti accanto per confronto). Per nascondere, di' cosa tocca ogni bordo da cui
-spunta il segreto ("the wall runs past the right edge, no gap"). Tieni lo stile e le schede dei personaggi.
-{regole_tipo(bibbia)}
-Rispondi SOLO con JSON: {{"ok": true, "problemi": [""], "primo_fotogramma_corretto": ""}}"""
+    sistema = "\n".join(t for t in (istruzioni.testo("controllo_tavole"), regole_tipo(bibbia), istruzioni.fisso("controllo_tavole")) if t)
     messaggio = (f"RICHIESTA DEL REGISTA:\n{json.dumps(richiesta, ensure_ascii=False, indent=2)}\n\n"
                  f"PROMPT DELLA TAVOLA:\n{inquadratura.get('primo_fotogramma') or inquadratura.get('prompt', '')}")
     with tempfile.TemporaryDirectory() as tmp:
         piccola = Path(tmp) / "tavola.jpg"  # le tavole pesano diversi MB: agli agenti basta una copia ridotta
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(tavola), "-vf", "scale=-2:1024", str(piccola)], check=True)
-        return estrai_json(chiedi_al_modello(sistema, messaggio, [piccola]))
+        return chiedi_json(sistema, messaggio, [piccola])
 
 
 def stima_budget(bibbia: dict, numeri: list[int] | None = None) -> dict:
@@ -978,7 +1111,25 @@ LIMITE_PROMPT = 1500  # Kling taglia oltre i 2500 caratteri: teniamo margine
 
 
 def audio_a_parte() -> bool:
-    return AUDIO_A_PARTE and motore().audio
+    return AUDIO_A_PARTE and (audio.attivo("voci") or audio.attivo("suoni"))
+
+
+def suono_a_parte(bibbia: dict, cartella: Path, n: int) -> bool:
+    """Se la clip va girata muta. Senza chi fa le voci, una clip parlata tiene l'audio del modello: muta perderebbe la battuta."""
+    if not AUDIO_A_PARTE:
+        return False
+    if battuta_di(regia_di(bibbia, n)):
+        return audio.attivo("voci") or registrata(cartella, n).exists()
+    return audio.attivo("suoni")
+
+
+def regia_di(bibbia: dict, n: int) -> dict:
+    return next((i for i in bibbia.get("regia", {}).get("inquadrature", []) if i["numero"] == n), {})
+
+
+def registrata(cartella: Path, n: int) -> Path:
+    """La battuta recitata da una persona vera e caricata per questa inquadratura: vince sempre su quella generata."""
+    return cartella / f"registrata_{n:02d}.mp3"
 
 
 NARRATORE = "Voce narrante"
@@ -1003,26 +1154,25 @@ def personaggi_che_parlano(bibbia: dict) -> list[str]:
 def voce_di(bibbia: dict, chi: str) -> str | None:
     """La voce del personaggio: per nome intero o per il primo nome («Fèixū (Fei)» risponde anche a «Fèixū»)."""
     voci = bibbia.get("voci", {})
-    primo = lambda n: re.split(r"[\s,(]", n.strip())[0].lower()
-    return voci.get(chi) or next((v for n, v in voci.items() if primo(n) == primo(chi)), None)
+    return voci.get(chi) or next((v for n, v in voci.items() if primo_nome(n) == primo_nome(chi)), None)
 
 
 def assegna_voci(bibbia: dict) -> None:
-    """Il casting delle voci: ogni personaggio che parla ha una voce fissa per tutto il film. Le scelte del cliente restano."""
-    mancanti = [n for n in personaggi_che_parlano(bibbia) if not voce_di(bibbia, n)]
-    if not mancanti:
+    """Il casting delle voci: ogni personaggio che parla ha una voce fissa per tutto il film. Le scelte del cliente restano,
+    finché la voce esiste: cambiando servizio, chi aveva una voce dell'altro ne riceve una nuova."""
+    parlano = personaggi_che_parlano(bibbia)
+    if not parlano:
         return
-    voci = motore().voci()
-    if not voci:
+    voci = audio.voci()
+    valide = {v["id"] for v in voci}
+    mancanti = [n for n in parlano if voce_di(bibbia, n) not in valide]
+    if not voci or not mancanti:
         return
     schede = {p["nome"]: p.get("scheda_visiva_en", "") for p in bibbia.get("casting", {}).get("personaggi", [])}
-    sistema = ("Sei il casting delle voci. Per ogni personaggio scegli dall'elenco la voce più adatta per sesso, età e carattere "
-               "(i nomi delle voci aiutano a capire se sono maschili o femminili). Personaggi diversi, voci diverse. "
-               'Rispondi SOLO con JSON: {"voci": {"<personaggio>": "<id della voce>"}}')
+    sistema = istruzioni.completa("voci")
     messaggio = (f"PERSONAGGI:\n{json.dumps({n: schede.get(n, 'narratore del film') for n in mancanti}, ensure_ascii=False)}\n\n"
                  f"VOCI DISPONIBILI:\n{json.dumps([{'id': v['id'], 'nome': v['nome']} for v in voci], ensure_ascii=False)}")
-    scelte = estrai_json(chiedi_al_modello(sistema, messaggio)).get("voci", {})
-    valide = {v["id"] for v in voci}
+    scelte = chiedi_json(sistema, messaggio).get("voci", {})
     for nome in mancanti:
         if scelte.get(nome) in valide:
             bibbia.setdefault("voci", {})[nome] = scelte[nome]
@@ -1046,31 +1196,50 @@ def girata_col_labiale(cartella: Path, n: int) -> bool:
 
 def genera_audio(bibbia: dict, cartella: Path, numeri: list[int] | None = None) -> int:
     """Voce (se c'è una battuta) e suoni d'ambiente per ogni inquadratura. Restituisce quante inquadrature hanno tutto."""
-    assegna_voci(bibbia)
-    salva(bibbia, cartella)
-    regia = {i["numero"]: i for i in bibbia.get("regia", {}).get("inquadrature", [])}
+    if audio.attivo("voci"):
+        assegna_voci(bibbia)
+        salva(bibbia, cartella)
     fatti = 0
-    for i in scelte(bibbia, numeri):
+    da_fare = scelte(bibbia, numeri)
+    pezzi = [(f"Audio {i['numero']}", "audio|" + "|".join(f"{getattr(chi, 'id', '')}:{quale}" for chi, quale in map(audio.scelto, ("voci", "suoni")))) for i in da_fare]
+    for quale, i in enumerate(da_fare, 1):
+        fermate.controlla()
+        tempi.segna(quale, pezzi)
         n = i["numero"]
+        tempi.fa(f"Faccio i suoni dell'inquadratura {n}")
         log(f"🔊 Audio #{n}...")
-        completa = motore().genera_suono(suono_di(i), float(i["durata_secondi"]), cartella / f"suono_{n:02d}.mp3", log)
-        if girata_col_labiale(cartella, n):
+        if not suono_a_parte(bibbia, cartella, n):
+            log("   ℹ️  Resta l'audio della clip")
+            fatti += 1
+            continue
+        completa = not audio.attivo("suoni") or audio.genera_suono(suono_di(i), float(i["durata_secondi"]), cartella / f"suono_{n:02d}.mp3", log)
+        if registrata(cartella, n).exists():
+            log("   🎙️  La voce è quella che hai registrato tu")
+        elif girata_col_labiale(cartella, n):
             log("   👄 La voce resta quella del labiale: per cambiarla si rigira la clip")
-        elif (battuta := battuta_di(regia.get(n, {}))):
-            chi, testo = battuta
-            voce = voce_di(bibbia, chi)
-            if not voce:
-                log(f"   ⚠️  {chi} non ha una voce: scegline una nel cast")
-                completa = False
-            else:
-                log(f"   🎙️  {chi}: «{testo}»")
-                completa &= motore().genera_voce(testo, voce, cartella / f"voce_{n:02d}.mp3", log)
+        elif battuta := battuta_di(regia_di(bibbia, n)):
+            completa &= genera_battuta(bibbia, *battuta, cartella / f"voce_{n:02d}.mp3", codice_film(bibbia))
         if completa:
             log(f"   ✅ audio #{n}")
             fatti += 1
         else:
             log(f"   ❌ Audio #{n} non arrivato")
+            tempi.fallito()
     return fatti
+
+
+def codice_film(bibbia: dict) -> str:
+    return audio.codice_lingua(lingua_film(bibbia)) or "it"
+
+
+def genera_battuta(bibbia: dict, chi: str, testo: str, file: Path, lingua: str) -> bool:
+    if not (voce := voce_di(bibbia, chi)):
+        log(f"   ⚠️  {chi} non ha una voce: scegline una nel cast")
+        return False
+    fermate.controlla()
+    log(f"   🎙️  {chi}: «{testo}»")
+    tempi.fa(f"Registro la voce di {chi}")
+    return audio.genera_voce(testo, voce, file, log, lingua)
 
 
 def durata_file(file: Path) -> float:
@@ -1098,24 +1267,38 @@ def voce_per_labiale(voce: Path, durata: float, uscita: Path) -> Path:
     return uscita
 
 
-def mixa(clip: Path, uscita: Path) -> None:
+VELOCITA_MASSIMA = 1.35  # oltre, una voce accelerata si riconosce
+
+
+def voce_nel_tempo(clip: Path, durata: float, lingua: str = "") -> dict | None:
+    """Quale voce va su questa clip e quando: file, ritardo, velocità, e da quando a quando si parla."""
+    n, cartella = int(clip.stem.split("_")[-1]), clip.parent
+    mia, labiale = registrata(cartella, n), cartella / f"labiale_{n:02d}.wav"
+    file = cartella / f"voce_{lingua}_{n:02d}.mp3" if lingua else mia if mia.exists() else cartella / f"voce_{n:02d}.mp3"
+    # girata col labiale: la voce è quella già messa a tempo che il modello ha seguito, a meno di una registrazione arrivata dopo
+    a_tempo = not lingua and girata_col_labiale(cartella, n) and not (mia.exists() and mia.stat().st_mtime > labiale.stat().st_mtime)
+    if not file.exists():
+        return {"file": labiale, "ritardo": 0.0, "velocita": 1.0, "parla": (0.0, durata)} if a_tempo else None
+    lunga = durata_file(file)
+    velocita = 1.0 if a_tempo else min(VELOCITA_MASSIMA, max(1.0, lunga / max(durata - 0.1, 0.1)))  # se non ci sta, si affretta un po'
+    attacco = attacco_voce(durata, lunga / velocita)
+    parla = (attacco, min(durata, attacco + lunga / velocita))
+    return {"file": labiale if a_tempo else file, "ritardo": 0.0 if a_tempo else attacco, "velocita": velocita, "parla": parla}
+
+
+def mixa(clip: Path, uscita: Path, lingua: str = "") -> None:
     """La clip con il suo audio finale: suoni d'ambiente sotto, voce sopra. Senza file a parte resta l'audio del modello."""
-    n = clip.stem.split("_")[-1]
-    suono, voce = clip.with_name(f"suono_{n}.mp3"), clip.with_name(f"voce_{n}.mp3")
-    # girata col labiale: la voce è quella già messa a tempo che il modello ha seguito
-    a_tempo = girata_col_labiale(clip.parent, int(n))
-    if a_tempo:
-        voce = clip.with_name(f"labiale_{n}.wav")
+    suono = clip.with_name(f"suono_{clip.stem.split('_')[-1]}.mp3")
     durata = durata_file(clip)
+    voce = voce_nel_tempo(clip, durata, lingua)
     ingressi, rami = ["-i", str(clip)], []
     if suono.exists():
         ingressi += ["-i", str(suono)]
         # i generatori danno volumi molto diversi: ambiente sempre allo stesso livello, sotto la voce
         rami.append(f"[{len(ingressi) // 2 - 1}:a]loudnorm=I=-27:TP=-3,aresample=48000[s]")
-    if voce.exists():
-        ingressi += ["-i", str(voce)]
-        attacco = 0.0 if a_tempo else attacco_voce(durata, durata_file(voce))
-        rami.append(f"[{len(ingressi) // 2 - 1}:a]loudnorm=I=-16:TP=-1.5,aresample=48000,adelay={int(attacco * 1000)}:all=1[v]")
+    if voce:
+        ingressi += ["-i", str(voce["file"])]
+        rami.append(f"[{len(ingressi) // 2 - 1}:a]atempo={voce['velocita']:.3f},loudnorm=I=-16:TP=-1.5,aresample=48000,adelay={int(voce['ritardo'] * 1000)}:all=1[v]")
     if not rami and ha_audio(clip):
         rami.append("[0:a]anull[m]")
     etichette = "".join(f"[{r[-2]}]" for r in rami)
@@ -1129,11 +1312,110 @@ def mixa(clip: Path, uscita: Path) -> None:
                     "-r", "24", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", f"{durata:.3f}", str(uscita)], check=True)
 
 
+# --- Musica: un brano solo sotto tutto il film ---------------------------------
+
+VOLUMI = {"bassa": -30, "media": -25, "alta": -20}  # l'ambiente sta a -27, le voci a -16
+SOTTO_LE_VOCI = 0.35  # quanto resta della musica mentre qualcuno parla
+
+
+def stendi_musica(film: Path, musica: Path, uscita: Path, parlato: list[tuple[float, float]], volume: str = "media") -> None:
+    """La musica sotto il film: si abbassa mezzo secondo prima di una battuta, risale dopo, e sfuma alla fine."""
+    durata = durata_file(film)
+    rampe = "+".join(f"clip(min((t-{a - 0.4:.2f})/0.4,({b + 0.6:.2f}-t)/0.6),0,1)" for a, b in parlato)
+    guadagno = f"1-{1 - SOTTO_LE_VOCI:.2f}*min(1,{rampe})" if rampe else "1"
+    grafo = (f"[1:a]loudnorm=I={VOLUMI.get(volume, VOLUMI['media'])}:TP=-3,aresample=48000,volume=eval=frame:volume='{guadagno}',"
+             f"afade=t=in:d=0.5,afade=t=out:st={max(durata - 2, 0):.2f}:d=2[m];"
+             "[0:a][m]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=false[a]")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(film), "-stream_loop", "-1", "-i", str(musica), "-filter_complex", grafo,
+                    "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", f"{durata:.3f}",
+                    "-movflags", "+faststart", str(uscita)], check=True)
+
+
+def genera_musica(bibbia: dict, cartella: Path, richiesta: str = "") -> bool:
+    """Un brano lungo quanto il film. La troupe traduce la storia, e la richiesta del cliente, in parole da compositore."""
+    storia = {k: bibbia.get("brief", {}).get(k) for k in ("titolo", "logline", "tipo_video", "stile", "tono")}
+    storia["scene"] = [s.get("cosa_succede") for s in bibbia.get("sceneggiatura", {}).get("scene", [])]
+    sistema = istruzioni.completa("musica")
+    log("🎼 Penso alla musica...")
+    chi, quale = audio.scelto("musica")
+    tempi.segna(1, [("Musica", f"musica|{getattr(chi, 'id', '')}|{quale}")])
+    tempi.fa("Penso a che musica ci sta bene")
+    prompt = str(chiedi_json(sistema, f"FILM:\n{json.dumps(storia, ensure_ascii=False)}\n\nRICHIESTA DEL CLIENTE: {richiesta.strip() or 'nessuna, decidi tu'}").get("musica") or "").strip()
+    if not prompt:
+        raise RuntimeError("la troupe non ha descritto nessuna musica: riprova")
+    log(f"   🎵 {prompt}")
+    tempi.fa("Compongo la musica")
+    durata = sum(float(i.get("durata_secondi") or 0) for i in bibbia["prompt"]["inquadrature"])
+    if not audio.genera_musica(prompt, durata, cartella / "musica.mp3", log):
+        return False
+    bibbia["musica"] = {"volume": "media", **bibbia.get("musica", {}), "richiesta": richiesta.strip(), "prompt": prompt, "caricata": ""}
+    salva(bibbia, cartella)
+    return True
+
+
+# --- Doppiaggio: lo stesso film in un'altra lingua, rifacendo solo le voci ------
+
+
+def battute_film(bibbia: dict) -> dict[int, tuple[str, str]]:
+    return {i["numero"]: b for i in bibbia.get("prompt", {}).get("inquadrature", []) if (b := battuta_di(regia_di(bibbia, i["numero"])))}
+
+
+def doppiaggio_vecchio(bibbia: dict, lingua: str) -> bool:
+    fatte = bibbia["doppiaggi"][lingua]["battute"]
+    return {str(n): testo for n, (_, testo) in battute_film(bibbia).items()} != {n: b["originale"] for n, b in fatte.items()}
+
+
+def doppia(bibbia: dict, cartella: Path, lingua: str) -> int:
+    """Traduce le battute, le fa dire alle stesse voci e monta film_<lingua>.mp4. Restituisce quante battute sono arrivate."""
+    battute = battute_film(bibbia)
+    assegna_voci(bibbia)
+    prima = bibbia.get("doppiaggi", {}).get(lingua, {}).get("battute", {})
+    invariata = lambda n: (b := prima.get(str(n))) and b["originale"] == battute[n][1] and b["voce"] == voce_di(bibbia, battute[n][0]) \
+        and (cartella / f"voce_{lingua}_{n:02d}.mp3").exists()
+    # dopo un ritocco si rifanno solo le battute cambiate; se non è cambiato niente, chi preme Rifai le vuole tutte nuove
+    da_fare = [n for n in battute if not invariata(n)] or list(battute)
+    nome = audio.LINGUE[lingua]
+    log(f"🌍 Traduco {len(da_fare)} battute in {nome}...")
+    tempi.fa(f"Traduco le battute in {nome}")
+    voce, quale_voce = audio.scelto("voci")
+    pezzi = [(f"Battuta {n}", f"battuta|{getattr(voce, 'id', '')}|{quale_voce}") for n in da_fare]
+    durate = {i["numero"]: i.get("durata_secondi") for i in bibbia["prompt"]["inquadrature"]}
+    sistema = f"Lingua del doppiaggio: {nome}.\n{istruzioni.completa('doppiaggio')}"
+    elenco = [{"numero": n, "personaggio": battute[n][0], "testo": battute[n][1], "secondi": durate[n]} for n in da_fare]
+    risposta = chiedi_json(sistema, json.dumps({"film": bibbia.get("brief", {}).get("logline"), "battute": elenco}, ensure_ascii=False)).get("battute", [])
+    tradotte = {int(b["numero"]): str(b["testo"]).strip().strip("«»\"“” ") for b in risposta if str(b.get("testo") or "").strip() and str(b.get("numero")).isdigit()}
+    fatte, buone = {str(n): prima[str(n)] for n in battute if n not in da_fare}, len(battute) - len(da_fare)
+    for quale, n in enumerate(da_fare, 1):
+        if fermate.richiesta():
+            break
+        tempi.segna(quale, pezzi)
+        chi, originale = battute[n]
+        if n not in tradotte:
+            log(f"   ❌ La battuta #{n} non è stata tradotta")
+            tempi.fallito()
+        elif genera_battuta(bibbia, chi, tradotte[n], cartella / f"voce_{lingua}_{n:02d}.mp3", lingua):
+            fatte[str(n)] = {"originale": originale, "testo": tradotte[n], "voce": voce_di(bibbia, chi)}
+            buone += 1
+        else:
+            log(f"   ❌ Battuta #{n} non arrivata")
+            tempi.fallito()
+    bibbia.setdefault("doppiaggi", {})[lingua] = {"battute": fatte}  # le riuscite restano: ripremendo si rifanno solo le altre
+    salva(bibbia, cartella)
+    fermate.controlla()
+    if buone == len(battute):
+        monta(clip_girate(bibbia, cartella), cartella, lingua)
+    return buone
+
+
 def tavola_dopo(bibbia: dict, cartella: Path, inquadratura: dict) -> Path | None:
     """Se l'inquadratura dopo è nella stessa scena, la clip finisce sulla sua tavola: niente salti tra una e l'altra."""
     regia = {i["numero"]: i for i in bibbia.get("regia", {}).get("inquadrature", [])}
-    dopo, adesso = regia.get(inquadratura["numero"] + 1), regia.get(inquadratura["numero"])
-    file = cartella / f"storyboard_{inquadratura['numero'] + 1:02d}.jpg"
+    numeri = [i["numero"] for i in bibbia.get("prompt", {}).get("inquadrature", [])]  # l'ordine è questo: una aggiunta dopo ha un numero più alto
+    seguente = next((b for a, b in zip(numeri, numeri[1:]) if a == inquadratura["numero"]), None)
+    dopo, adesso = regia.get(seguente), regia.get(inquadratura["numero"])
+    if not dopo:
+        return None
+    file = cartella / f"storyboard_{seguente:02d}.jpg"
     if not (PARTI_DA_STORYBOARD and dopo and adesso and dopo.get("scena") == adesso.get("scena") and file.exists()):
         return None
     return None if file.name in superati(bibbia, cartella) else file
@@ -1149,41 +1431,34 @@ def accorcia_prompt(prompt: str, da_tavola: bool) -> str:
     sistema = (f"Riduci questo prompt video sotto i {LIMITE_PROMPT - 300} caratteri, in inglese. {aspetto} e tieni intere azione, "
                "recitazione, battuta tra virgolette con la lingua, audio e movimento di camera. Niente nomi propri. "
                'Rispondi SOLO con JSON: {"prompt": ""}')
-    corto = str(estrai_json(chiedi_al_modello(sistema, prompt)).get("prompt") or "")
+    corto = str(chiedi_json(sistema, prompt).get("prompt") or "")
     return corto if 0 < len(corto) <= LIMITE_PROMPT else prompt[:LIMITE_PROMPT]
 
 
 def controllo_qualita(clip: Path, inquadratura: dict, bibbia: dict) -> dict:
     """Guarda alcuni fotogrammi della clip e dice se è da rifare, proponendo un prompt corretto."""
-    sistema = """Sei il controllo qualità di una troupe che genera video con AI. Ricevi alcuni fotogrammi di una
-clip, il prompt usato e le schede dei personaggi. Giudica SOLO quello che chiede il prompt di questa inquadratura:
-i personaggi che non vi compaiono non devono esserci. Boccia la clip solo per difetti seri: volti o corpi deformati,
-mani sbagliate, personaggio diverso dalla scheda, azione non rispettata, testo illeggibile o artefatti evidenti.
-Se la bocci, riscrivi il prompt (in inglese, sotto i 1200 caratteri, senza nomi propri) per evitare il problema.
-Rispondi SOLO con JSON: {"ok": true, "problemi": [""], "prompt_corretto": ""}"""
+    sistema = istruzioni.completa("controllo_clip")
     messaggio = (f"PROMPT USATO:\n{inquadratura['prompt']}\n\nSCHEDE PERSONAGGI:\n"
                  + json.dumps(bibbia["casting"]["personaggi"], ensure_ascii=False, indent=2))
     with tempfile.TemporaryDirectory() as tmp:
         fotogrammi = estrai_fotogrammi(clip, Path(tmp))
         if not fotogrammi:
             return {"ok": True, "problemi": ["nessun fotogramma estratto, controllo saltato"]}
-        return estrai_json(chiedi_al_modello(sistema, messaggio, fotogrammi))
+        return chiedi_json(sistema, messaggio, fotogrammi)
 
 
 def prepara_labiale(bibbia: dict, cartella: Path, inquadratura: dict) -> Path | None:
     """Per girare col labiale serve la voce prima della clip: la registriamo e la mettiamo a tempo."""
     n = inquadratura["numero"]
-    regia = next((r for r in bibbia["regia"]["inquadrature"] if r["numero"] == n), {})
-    chi, testo = battuta_di(regia)
-    assegna_voci(bibbia)
-    if not (id_voce := voce_di(bibbia, chi)):
-        log(f"   ⚠️  {chi} non ha una voce: giro senza labiale")
-        return None
-    log(f"   🎙️  Registro prima la voce di {chi}, per il labiale: «{testo}»")
-    voce = cartella / f"voce_{n:02d}.mp3"
-    if not motore().genera_voce(testo, id_voce, voce, log):
-        log("   ⚠️  Voce non arrivata: giro senza labiale")
-        return None
+    voce = registrata(cartella, n)
+    if voce.exists():
+        log("   🎙️  Uso la voce che hai registrato tu, per il labiale")
+    else:
+        assegna_voci(bibbia)
+        voce = cartella / f"voce_{n:02d}.mp3"
+        if not genera_battuta(bibbia, *battuta_di(regia_di(bibbia, n)), voce, codice_film(bibbia)):
+            log("   ⚠️  Voce non arrivata: giro senza labiale")
+            return None
     return voce_per_labiale(voce, float(inquadratura["durata_secondi"]), cartella / f"labiale_{n:02d}.wav")
 
 
@@ -1201,32 +1476,47 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
     rifatte = {i["numero"] for i in inquadrature}
     precedente = json.loads(file_qc.read_text()) if file_qc.exists() else []
     rapporto = [r for r in precedente if r["inquadratura"] not in rifatte]
-    regia = {r["numero"]: r for r in bibbia.get("regia", {}).get("inquadrature", [])}
-    for i in inquadrature:
+    pezzi = [(f"Clip {i['numero']}", f"clip|{motore().id}|{MODELLO_VIDEO}|{QUALITA_VIDEO}|{os.getenv('TROUPE_LOCALE_RISOLUZIONE') or ''}|{i['durata_secondi']}s") for i in inquadrature]
+    for quale, i in enumerate(inquadrature, 1):
+        fermate.controlla()
+        tempi.segna(quale, pezzi)
         file = cartella / f"clip_{i['numero']:02d}.mp4"
         tavola = cartella / f"storyboard_{i['numero']:02d}.jpg"
         prompt = accorcia_prompt(i["prompt"], PARTI_DA_STORYBOARD and tavola.exists())
         modello, voce = MODELLO_VIDEO, None
-        if audio_a_parte() and MODELLO_LABIALE and battuta_di(regia.get(i["numero"], {})):
+        muto = suono_a_parte(bibbia, cartella, i["numero"])
+        if muto and motore().audio and MODELLO_LABIALE and battuta_di(regia_di(bibbia, i["numero"])):
             voce = prepara_labiale(bibbia, cartella, i)
             if voce:
                 modello = MODELLO_LABIALE
         for tentativo in range(1 + RITENTATIVI):
+            fermate.controlla()
+            tempi.fa(f"Rigiro la clip {i['numero']}, tentativo {tentativo + 1} di {1 + RITENTATIVI}" if tentativo else f"Giro la clip {i['numero']}")
             log(f"🎥 Inquadratura #{i['numero']}" + (f" (tentativo {tentativo + 1})" if tentativo else "") + "...")
             partenza = tavola if PARTI_DA_STORYBOARD and tavola.exists() else None
             if not motore().genera_video(modello, prompt, formato, int(i["durata_secondi"]), file, partenza, log,
                                          riferimenti_visivi(bibbia, cartella, i["numero"]), tavola_dopo(bibbia, cartella, i),
-                                         muto=audio_a_parte(), qualita=QUALITA_VIDEO, voce=voce):
+                                         muto=muto, qualita=QUALITA_VIDEO, voce=voce):
                 log(f"   ❌ Clip #{i['numero']} non arrivata")
+                tempi.fallito()
                 break
             log(f"   ✅ {file.name}")
+            if not muto:  # parla la clip: voci e suoni fatti per quella di prima non servono più
+                for vecchio in ("suono", "voce"):
+                    (cartella / f"{vecchio}_{i['numero']:02d}.mp3").unlink(missing_ok=True)
             girate += tentativo == 0
             riuscite.append(i["numero"])
             if not qc_attivo:
                 break
             log("   🔍 Controllo qualità...")
-            esito = controllo_qualita(file, {**i, "prompt": prompt}, bibbia)
+            tempi.fa(f"Controllo la clip {i['numero']}")
+            try:
+                esito = controllo_qualita(file, {**i, "prompt": prompt}, bibbia)
+            except testo_locale.SenzaVista as e:
+                log(f"   🙈 {e}: la clip controllala tu")
+                break
             rapporto.append({"inquadratura": i["numero"], "tentativo": tentativo + 1, "prompt": prompt, **esito})
+            file_qc.write_text(json.dumps(rapporto, ensure_ascii=False, indent=2))
             if esito.get("ok"):
                 log("   👍 Approvata")
                 break
@@ -1238,8 +1528,7 @@ def genera_video(bibbia: dict, cartella: Path, numeri: list[int] | None = None) 
     if audio_a_parte() and riuscite:
         genera_audio(bibbia, cartella, sorted(set(riuscite)))
     # Si rimonta sempre tutto il film, anche quando si è rifatta una sola inquadratura.
-    tutte = [cartella / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
-    monta([c for c in tutte if c.exists()], cartella)
+    rimonta(bibbia, cartella)
     return girate
 
 
@@ -1250,24 +1539,54 @@ def stampa_prompt(bibbia: dict) -> None:
         print(f"\n#{i['numero']} ({i['durata_secondi']}s, {formato})\n{i['prompt']}")
 
 
-def monta(clip: list[Path], cartella: Path) -> None:
+def clip_girate(bibbia: dict, cartella: Path) -> list[Path]:
+    tutte = [cartella / f"clip_{i['numero']:02d}.mp4" for i in bibbia["prompt"]["inquadrature"]]
+    return [c for c in tutte if c.exists()]
+
+
+def rimonta(bibbia: dict, cartella: Path) -> None:
+    """Il film e le sue versioni doppiate, con le voci, i suoni e la musica che ci sono adesso. Non genera niente."""
+    clip = clip_girate(bibbia, cartella)
+    monta(clip, cartella)
+    for lingua in bibbia.get("doppiaggi", {}):
+        if (cartella / f"film_{lingua}.mp4").exists():
+            monta(clip, cartella, lingua)
+
+
+def monta(clip: list[Path], cartella: Path, lingua: str = "") -> None:
     if len(clip) < 2:
         return
+    tempi.chiudi()
+    tempi.fa("Monto il film")
     if not shutil.which("ffmpeg"):
         log("ℹ️  Installa ffmpeg (brew install ffmpeg) per unire le clip in automatico.")
         return
-    finale = cartella / "film.mp4"
-    with tempfile.TemporaryDirectory() as tmp:
+    finale, musica = cartella / (f"film_{lingua}.mp4" if lingua else "film.mp4"), cartella / "musica.mp3"
+    file = cartella / "bibbia.json"
+    bibbia = json.loads(file.read_text()) if file.exists() else {}
+    with tempfile.TemporaryDirectory(dir=cartella, prefix=".montaggio-") as tmp:
         # Ogni clip col suo audio finale e tutte con gli stessi codec: poi si uniscono.
-        pezzi = []
+        pezzi, parlato, inizio = [], [], 0.0
         for c in clip:
             pezzo = Path(tmp) / c.name
-            mixa(c, pezzo)
+            mixa(c, pezzo, lingua)
             pezzi.append(pezzo)
-        lista = Path(tmp) / "clip.txt"
-        lista.write_text("".join(f"file '{p}'\n" for p in pezzi))
+            durata, voce = durata_file(c), None
+            if musica.exists():
+                if voce := voce_nel_tempo(c, durata, lingua):
+                    parlato.append((inizio + voce["parla"][0], inizio + voce["parla"][1]))
+                elif battuta_di(regia_di(bibbia, int(c.stem.split("_")[-1]))):  # parla la clip, non si sa quando
+                    parlato.append((inizio, inizio + durata))
+            inizio += durata
+        lista, unito = Path(tmp) / "clip.txt", Path(tmp) / "unito.mp4"
+        lista.write_text("".join(f"file '{p.name}'\n" for p in pezzi))
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
-                        "-c", "copy", "-movflags", "+faststart", str(finale)], check=True)
+                        "-c", "copy", "-movflags", "+faststart", str(unito)], check=True)
+        if musica.exists():
+            sotto = Path(tmp) / "con_musica.mp4"
+            stendi_musica(unito, musica, sotto, parlato, bibbia.get("musica", {}).get("volume", "media"))
+            unito = sotto
+        unito.replace(finale)
     log(f"🎞️  Film montato: {finale}")
 
 

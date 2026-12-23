@@ -1,6 +1,6 @@
 # Troupe 🎬
 
-Una squadra di agenti AI che trasforma la tua idea in un video con Higgsfield.
+Una squadra di agenti AI che trasforma la tua idea in un video: con Claude, OpenAI e Higgsfield, oppure con modelli gratuiti sul tuo computer.
 
 ## La troupe
 
@@ -29,7 +29,16 @@ Dopo la tua approvazione:
 cd troupe
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-brew install ffmpeg     # per controllo qualità e montaggio
+brew install ffmpeg     # per controllo qualità e montaggio (Linux: sudo apt install ffmpeg)
+```
+
+Su Windows (PowerShell; non ancora provato):
+
+```powershell
+py -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+winget install ffmpeg
+.venv\Scripts\python -X utf8 app.py
 ```
 
 ## Interfaccia web
@@ -38,18 +47,14 @@ brew install ffmpeg     # per controllo qualità e montaggio
 .venv/bin/python app.py
 ```
 
-Si apre il browser su http://localhost:8765.
+Si apre il browser su http://localhost:8765, o sulla prima porta libera dopo quella se è già occupata (per sceglierla: `TROUPE_PORTA` nel file `.env`).
 
 ### Home: i tuoi film
 Una galleria con copertina, fase e tempo dall'ultima modifica di ogni film. Da qui cerchi, **importi** un pacchetto `.troupe.zip` (anche da un altro computer) e crei un **Nuovo film**.
 Al primo avvio la home mostra i **Primi passi**: collega gli agenti, collega Higgsfield, crea il primo film.
 
 ### Impostazioni
-Dalla barra in alto. Lì:
-- scegli **quale AI usa la troupe**, Claude oppure OpenAI, e incolli la sua chiave;
-- scegli il **modello** da un elenco che arriva da solo dal fornitore: sono i modelli che la tua chiave può usare davvero. Se ne escono di nuovi, premi **Aggiorna**;
-- scegli il **motore video** (oggi Higgsfield) e incolli la sua chiave;
-- scegli **modello video** e **modello per lo storyboard** da menu raggruppati per famiglia (Kling, Seedance, Wan…). Il catalogo Troupe lo legge da solo dalla documentazione ufficiale del motore, con le durate e i formati che ogni modello accetta, e lo rilegge ogni giorno o quando premi **Aggiorna il catalogo**;
+Dalla barra in alto. Chi scrive, disegna e gira si sceglie in [Modelli](#scegliere-i-modelli); qui resta come si lavora, e compare solo quello che ha senso coi modelli in uso:
 - decidi se ogni clip deve **partire dalla sua tavola dello storyboard**, quando il modello lo permette.
 
 Regista e prompt engineer sanno quali durate e formati accetta il modello scelto. Se un formato non c'è, Troupe usa il più vicino e te lo scrive nel registro.
@@ -57,8 +62,12 @@ Regista e prompt engineer sanno quali durate e formati accetta il modello scelto
 Ci sono anche i crediti per secondo, per la stima del budget, e quante volte il controllo qualità può rigirare una clip.
 Le chiavi finiscono nel file `troupe/.env`, leggibile solo da te, e valgono subito, senza riavviare. In alto a destra vedi sempre se agenti, Higgsfield e ffmpeg sono pronti.
 
+**Lavori in corso.** Quando Troupe lavora, in alto compare quanti lavori ci sono: aprilo per vedere a che punto sono e fermarli. Nel film una tabella dice cosa è fatto, cosa è in lavorazione e cosa aspetta, con il tempo previsto: Troupe lo impara dalle durate vere, modello per modello, quindi la prima volta è solo un minimo. Quello che è già pronto resta. Sul tuo computer si ferma subito; con un servizio a pagamento si aspetta il pezzo già chiesto e non ne parte un altro. Una modifica al film fermata a metà lascia il film com'era.
+
+**Avanzate.** In fondo alle Impostazioni trovi le istruzioni di ogni agente: regole comuni, produttore, gli undici della troupe, controlli, voci, musica e doppiaggio. Riscrivile come vuoi e premi *Salva*: valgono dal prossimo lavoro, e *Rimetti l'originale* torna indietro. Il formato della risposta non si tocca, perché serve a Troupe per leggerla. Le tue versioni stanno in `troupe/istruzioni.json`.
+
 ### Spesa degli agenti
-Nella barra in alto c'è un indicatore **Agenti**: la percentuale del budget mensile già spesa in token di Claude o OpenAI (verde, giallo oltre l'80%, rosso oltre il 100%). Senza budget mostra la spesa del mese in dollari.
+Nella barra in alto c'è un indicatore **Agenti**: la percentuale del budget mensile già spesa in token pagati a consumo (verde, giallo oltre l'80%, rosso oltre il 100%). Senza budget mostra la spesa del mese in dollari.
 In **Impostazioni** trovi:
 - il riepilogo del mese: spesa, token letti e scritti, chiamate, prezzo del modello in uso;
 - la spesa per film e gli ultimi mesi;
@@ -83,13 +92,15 @@ Le API di Claude e OpenAI si pagano a consumo e non dicono "quanto resta": Troup
 
 Puoi tornare indietro tra i passi senza perdere niente. Poi vedi la troupe lavorare, un ruolo alla volta.
 
-### Il film: l'ufficio di produzione
-A sinistra ci sono le fasi del film, con un segno verde quando sono fatte e i conteggi (tavole, clip). In cima c'è sempre una fascia gialla con il **prossimo passo** e il suo bottone.
+### Il film: il banco di montaggio
+In alto ci sono il titolo e una frase che dice **cosa manca**, con il suo bottone. Sotto, quattro schede:
 
-- **Scrittura**: copione impaginato come un copione vero, cast, ambienti e look. Da qui **chiedi una modifica** a un agente preciso (chi viene dopo si adegua) e stampi il copione.
-- **Pre-produzione**: lo storyboard, un'immagine per inquadratura. Fai o rifai le tavole una per una. Sotto "Regia, luce e prompt" ritocchi a mano il prompt.
-- **Riprese**: le clip, con il controllo qualità. Giri o rigiri una sola inquadratura o tutto, sempre dopo aver visto clip, secondi e crediti stimati. Il film si rimonta da solo.
-- **Montaggio ed export**: il film finito e tutte le esportazioni:
+- **Film**: uno schermo, la **striscia** delle inquadrature e quella scelta aperta accanto, con tutta la sua catena: **prompt, tavola, clip e suono**. Premi un'inquadratura e il film va al suo punto; premi la miniatura della tavola o della clip per vederla sullo schermo grande. Ogni pezzo si rifà o si carica da solo; **Rifai tutto** vale per l'intero film. La riga colorata è continua se il pezzo è fatto, ondulata se il prompt è cambiato dopo, tratteggiata se manca. Con **Apri** ritocchi il prompt e vedi regia, ottica e luce. Prima di girare vedi sempre clip, secondi e crediti stimati.
+- **Copione**: il *Testo* impaginato come un copione vero, con accanto a ogni scena le righe colorate delle inquadrature che la coprono, come le segna la segretaria di edizione: premi una riga e si apre l'inquadratura. Nella stessa scheda ci sono il *Cast* con le voci e il *Look* con luce, stile e ambienti. Da qui **chiedi una modifica** a un agente preciso (chi viene dopo si adegua).
+- **Tutto si cambia a mano**: premi un testo del copione, del cast, del look o di un'inquadratura (prompt e note di regia compresi), scrivi e salva: niente agenti, niente spesa. «Aggiungi o togli» sotto ogni scena serve per battute, inquadrature e scene; nel *Cast* aggiungi personaggi e costumi. I nomi cambiano in tutto il film, una battuta anche nell'inquadratura e nel prompt che la dicono. Quello che resta indietro lo trovi in una riga in alto: «Riporta nel film» fa lavorare solo gli agenti che servono, oppure annulli l'ultimo ritocco.
+- **Foto dei personaggi**: nel *Cast* ogni scheda accetta tutte le foto che vuoi, anche trascinate. Per ogni tavola Troupe passa al modello quelle di chi è in quadro (una a testa, poi le altre finché c'è posto) e gli dice quali sono la stessa persona. Serve un modello che guardi le foto di riferimento: tra quelli locali FLUX.2 klein sì, Z-Image no.
+- **Materiali**: foto e documenti del film più quelli che aggiungi dopo, con un bottone per far rifare il lavoro alla troupe usandoli. In *Musica* scegli il brano sotto il film; in *Note* trovi script doctor, continuity, controllo qualità e le tue scelte.
+- **Esporta**: il film da scaricare, le altre lingue e tutto il resto:
   - film `.mp4`;
   - clip e storyboard `.zip`;
   - prompt `.txt`, da incollare anche in Higgsfield dentro ChatGPT;
@@ -97,12 +108,10 @@ A sinistra ci sono le fasi del film, con un segno verde quando sono fatte e i co
   - script `.md`;
   - copione da stampare o salvare in PDF;
   - pacchetto completo `.troupe.zip`.
-- **Materiali**: quelli del film più quelli che aggiungi dopo, con un bottone per far rifare il lavoro alla troupe usandoli.
-- **Note della troupe**: script doctor, continuity, controllo qualità e le tue scelte.
 
-In fondo alla colonna trovi **Rinomina**, **Duplica** (per provare una variante senza toccare l'originale) ed **Elimina** (il film va in `output/.cestino`, da dove si recupera).
-Se la troupe si ferma a metà (chiave mancante, errore), il film resta salvato e la fascia gialla offre di farla ripartire da dove si era interrotta.
-Dal telefono le fasi diventano una fila di bottoni in alto, e il resto si legge in colonna.
+Nel menu **Gestisci** trovi **Rinomina**, **Duplica** (per provare una variante senza toccare l'originale) ed **Elimina** (il film va in `output/.cestino`, da dove si recupera).
+Se la troupe si ferma a metà (chiave mancante, errore), il film resta salvato e la frase in alto offre di farla ripartire da dove si era interrotta.
+Dal telefono si legge in colonna: schermo, striscia, inquadratura aperta.
 
 ## Da terminale
 
@@ -120,18 +129,100 @@ Quando vedi lo script puoi:
 
 Nella cartella del progetto trovi anche `clip_XX.mp4`, `storyboard_XX.jpg`, `controllo_qualita.json` e `film.mp4`.
 
+## Scegliere i modelli
+
+La pagina **Modelli** ha una scheda per mestiere (scrittura, immagini, video) e per ognuno scegli come accedere:
+
+- **Sul tuo computer**: modelli gratuiti da scaricare;
+- **Abbonamento**: per immagini e video il tuo account Higgsfield, con Kling, Seedance, Veo e gli altri del catalogo; per scrivere il tuo piano Claude o ChatGPT;
+- **API**: una chiave, si paga a consumo. Per scrivere: Claude, OpenAI, Gemini, DeepSeek, Grok, Mistral, Qwen, Kimi, GLM, MiniMax, Groq e OpenRouter. Per immagini e video: Higgsfield.
+
+A sinistra scegli la marca, a destra il modello. L'elenco arriva dal fornitore, quindi i modelli nuovi compaiono da soli.
+
+**Scrivere con un abbonamento.** Troupe usa il programma ufficiale di chi vende il piano, che installi e colleghi tu: [Claude Code](https://code.claude.com/docs/en/setup) per Claude, [Codex](https://developers.openai.com/codex/cli) per ChatGPT. Gli passa la domanda e legge la risposta: non vede password né credenziali, e il programma lavora in una cartella vuota, senza accesso ai tuoi file. Le richieste contano nei limiti d'uso del tuo piano. Per Gemini serve la chiave: Google non permette di usare quell'accesso da altri programmi.
+
+**Kling, Veo e Seedance sul computer?** No: chi li fa non pubblica i file. I più vicini che si scaricano sono LTX-2.5, Wan 2.2 e AniSora.
+
+Si possono mescolare. Scegliere un modello non spende niente: i crediti partono solo quando generi.
+
+## Modelli sul tuo computer
+
+Troupe può lavorare senza chiavi e senza crediti. Puoi anche mescolare: per esempio copione con Claude, tavole sul tuo computer e clip su Higgsfield.
+
+### Scrittura
+Dalla pagina **Modelli** cerchi un modello su Hugging Face (Qwen, Gemma, Mistral…), premi **Scarica** e poi **Usa**. Non serve altro: il programma che lo fa girare, [llama.cpp](https://github.com/ggml-org/llama.cpp), arriva insieme al primo modello.
+- Accanto a ogni versione vedi quanto pesa e se sta nella memoria del computer. Nel dubbio prendi la `Q4_K_M`.
+- I modelli si scaricano uno alla volta: gli altri aspettano in coda, e con **Scarica prima** ne fai passare uno davanti. Lo scaricamento si può fermare e riprendere, e il file viene controllato quando arriva.
+- I modelli stanno in `troupe/modelli/`; per metterli altrove, `TROUPE_CARTELLA_MODELLI` nel file `.env`.
+- Ogni modello ha la sua licenza: la leggi prima di scaricare.
+- Sui Mac con processore Intel llama.cpp non offre una versione pronta: lì serve Ollama.
+
+#### Con un altro programma
+Va bene anche ogni programma compatibile con l'API di OpenAI: [Ollama](https://ollama.com), [LM Studio](https://lmstudio.ai), llama.cpp, vLLM…
+1. Installa il programma e scarica un modello. Se **guarda anche le immagini** (con Ollama sono quelli marcati "vision"), fa anche il controllo di tavole e clip; altrimenti quei controlli si saltano e te lo dice il registro.
+2. In Modelli → Scrittura → Sul tuo computer apri **Ollama e altri** e scegli il modello. Se non è Ollama, cambia l'**Indirizzo del programma** (LM Studio: `http://localhost:1234`).
+3. **Memoria di lavoro**: un film chiede circa 20.000 token. Coi modelli scaricati da Troupe e con Ollama la imposta Troupe; negli altri programmi impostala anche lì.
+
+I modelli piccoli scrivono peggio di Claude e OpenAI e sbagliano più spesso il formato delle risposte: Troupe le richiede fino a tre volte. Usa il più grande che il tuo computer regge.
+
+### Immagini e video
+Dalla pagina **Modelli**, scheda **Immagini** o **Video**, premi **Scarica** e poi **Usa**. Ogni modello arriva con i pezzi che gli servono (chi legge il prompt, chi compone i pixel): quelli in comune si scaricano una volta sola. Li fa girare [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp), che Troupe scarica da sola.
+
+- Funzionano queste famiglie, anche nelle varianti di altri autori: FLUX.2 klein e Z-Image Turbo per le immagini; Wan 2.2 (5B e 14B da immagine), FastWan 2.2, AniSora 3.2 (anime) e LTX-2.5 (versione dev, licenza gratuita sotto i 10 milioni di dollari di fatturato annuo) per i video. Per aggiungerne una c'è `visivi.py`.
+- Solo LTX-2.5 fa anche voci e suoni, insieme alla clip; con gli altri le clip sono mute. Durano fino a 5 secondi e hanno bisogno di ffmpeg. Senza una scheda grafica potente possono chiedere molto tempo.
+- Non c'è una versione pronta per i Mac con processore Intel e per Windows e Linux su ARM: lì serve ComfyUI.
+
+### Audio: voci, suoni e musica
+L'audio si sceglie a parte dal motore video, dalla pagina **Modelli**, scheda **Audio**. Voci, suoni e musica possono avere ognuno un modello diverso:
+
+| | Sul computer | Abbonamento | API |
+|---|---|---|---|
+| **Voci** | Supertonic 3, Qwen3 TTS | Higgsfield | ElevenLabs, Gemini |
+| **Suoni** | Stable Audio 3 SFX, MOSS SoundEffect 2 | Higgsfield | ElevenLabs |
+| **Musica** | ACE-Step 1.5, Stable Audio 3 Music | | ElevenLabs |
+
+- I modelli sul computer li fa girare [audio.cpp](https://github.com/0xShug0/audio.cpp) (Apache 2.0), che Troupe scarica col primo modello. Manca una versione pronta per Windows e Linux su ARM. Serve ffmpeg.
+- **Voci**: in *Copione, Cast* ogni personaggio ha la sua; «Ascolta» gli fa dire la sua prima battuta. Nella scheda *Film* puoi caricare la tua voce al posto di quella generata.
+- **Musica**: in *Materiali*, alla voce *Musica*, la compone la troupe, oppure carichi un brano. Si abbassa da sola quando qualcuno parla, si ripete se è corta e sfuma alla fine. Cambiare volume rimonta il film senza rigenerare niente.
+- **Altre lingue**: nella scheda *Esporta* le battute si traducono e si ridicono con le stesse voci, in un film a parte coi suoi sottotitoli. Le labbra restano quelle dell'originale. Se cambi una battuta, si rifà solo quella.
+- Senza chi fa le voci, le clip con una battuta tengono l'audio del modello video.
+
+### Con ComfyUI
+
+Li fa [ComfyUI](https://www.comfy.org), su Windows, Linux e Mac. Quale modello usare dipende dalla tua scheda video: lo scegli e lo provi in ComfyUI, poi lo dai a Troupe.
+1. In ComfyUI apri un modello pronto da **Browse Templates** e scarica i file che chiede.
+2. Provalo lì, con le misure e la lunghezza che il tuo computer regge: Troupe non le supera.
+3. **File → Export (API)**, e in Modelli → Video → Sul tuo computer → ComfyUI aggiungi il file `.json` con **Aggiungi un flusso**. Finisce in `troupe/flussi/`.
+4. Scegli il flusso come modello video o modello per lo storyboard.
+
+Troupe cambia da solo prompt, seme, formato, durata e immagini:
+
+| Flusso | A cosa serve |
+|--------|--------------|
+| da testo a immagine | storyboard |
+| immagine con riferimenti | storyboard dalla seconda tavola in poi, o con le foto dei personaggi: vuole sempre almeno un'immagine |
+| da immagine a video | clip che partono dalla tavola (consigliato) |
+| primo e ultimo fotogramma | clip che finiscono sulla tavola dopo |
+| da testo a video | clip senza storyboard |
+
+Se non trova un punto, dai al nodo in ComfyUI il titolo `troupe:prompt`, `troupe:partenza` o `troupe:fine` ed esporta di nuovo. Il flusso deve salvare con un nodo Save Image o Save Video.
+
+Con ComfyUI non ci sono voci e suoni a parte: le clip hanno l'audio del modello, se ne genera uno.
+
+Prove automatiche, con server finti: `python -m unittest test_locali`.
+
 ## Motori video
 
-La generazione di storyboard e clip passa da `motori.py`. In Impostazioni → Video scegli uno di questi tre:
+La generazione di storyboard e clip passa da `motori.py`. In Modelli → Video scegli uno di questi, oltre a [ComfyUI](#immagini-e-video):
 
-**Higgsfield · abbonamento** (quello giusto se hai un piano su higgsfield.ai)
+**Higgsfield, abbonamento** (quello giusto se hai un piano su higgsfield.ai)
 1. Installa una volta il programma ufficiale: `npm install -g @higgsfield/cli`.
-2. In Impostazioni premi **Collegati** (oppure nel Terminale `higgsfield auth login`) ed entra col tuo account.
+2. In Modelli → Video → Abbonamento premi **Collegati** (oppure nel Terminale `higgsfield auth login`) ed entra col tuo account.
 3. Scegli modello video e modello per lo storyboard: il catalogo arriva dal tuo account, con formati e durate.
 
 Usa i crediti del piano alla tariffa normale (le generazioni "illimitate" valgono solo sul sito). Prima di girare vedi i **crediti esatti** di ogni clip e il tuo **saldo**. Le foto dei personaggi caricate tra i materiali arrivano come riferimento ai modelli che le accettano (Seedance, Wan 3.0, Kling 4.0…).
 
-**Higgsfield · API**: con la chiave API e il credito prepagato in dollari della console di Higgsfield (prodotto separato dall'abbonamento).
+**Higgsfield, API**: con la chiave API e il credito prepagato in dollari della console di Higgsfield (prodotto separato dall'abbonamento).
 
 **A mano**: Troupe non genera niente da sé. In ogni inquadratura **copi il prompt**, generi dove vuoi (sul sito, dove valgono anche le generazioni illimitate del piano, o in ChatGPT) e **carichi la tavola o la clip** nell'inquadratura. Il bottone "Carica la tua clip" c'è anche con gli altri motori, per sostituire una clip con una fatta altrove.
 
