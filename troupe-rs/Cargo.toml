@@ -1,0 +1,45 @@
+[package]
+name = "troupe"
+version = "0.1.0"
+edition = "2021"
+description = "Una squadra di agenti AI che trasforma un'idea in un video"
+
+[features]
+# La finestra di Troupe.app. Senza, Troupe si apre nel browser e resta ancora più piccolo.
+finestra = ["dep:wry", "dep:tao", "dep:muda", "dep:rfd"]
+
+[dependencies]
+rfd = { version = "0.18", default-features = false, optional = true }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"], optional = true }
+wry = { version = "0.58", default-features = false, features = ["os-webview"], optional = true }
+base64 = "0.22"
+flate2 = "1"
+pdf-extract = "0.12"
+regex-lite = "0.1"
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.22", default-features = false, optional = true }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+# Un programma piccolo, che occupa poco: i pezzi inutili si tolgono e il resto si ottimizza tutto insieme.
+# `panic` resta quello normale: se un lavoro inciampa si ferma lui, non Troupe.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+debug = 0
+opt-level = 0

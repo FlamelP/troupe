@@ -1,0 +1,5 @@
+# Le stesse righe ovunque: su Windows Git le cambierebbe, e finiscono dentro il programma
+* text=auto eol=lf
+*.ico binary
+*.icns binary
+*.woff2 binary

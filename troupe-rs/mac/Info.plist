@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>Troupe</string>
+	<key>CFBundleDisplayName</key><string>Troupe</string>
+	<key>CFBundleIdentifier</key><string>local.troupe.app</string>
+	<key>CFBundleExecutable</key><string>troupe</string>
+	<key>CFBundleIconFile</key><string>Troupe</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>VERSIONE</string>
+	<key>CFBundleVersion</key><string>VERSIONE</string>
+	<key>CFBundleDevelopmentRegion</key><string>it</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+	<key>LSMinimumSystemVersion</key><string>12.0</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSDocumentsFolderUsageDescription</key><string>I tuoi film stanno in questa cartella.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Troupe salva qui i film che esporti.</string>
+</dict>
+</plist>

@@ -1,0 +1,99 @@
+# Prova Troupe e crea i programmi per Mac e Windows.
+# Parte a mano, oppure con un'etichetta «v0.1.0»: in quel caso li mette anche fra le versioni da scaricare.
+name: Programmi
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: troupe-rs
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --locked
+      - run: mac/crea-app.sh --universale --dmg
+      - name: Si apre e risponde
+        run: |
+          lipo -archs target/Troupe.app/Contents/MacOS/troupe
+          export TROUPE_CARTELLA="$RUNNER_TEMP/film" TROUPE_PORTA=8790
+          open -n target/Troupe.app --env TROUPE_CARTELLA="$TROUPE_CARTELLA" --env TROUPE_PORTA=8790
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://localhost:8790/api/progetti
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Troupe-mac
+          path: troupe-rs/target/Troupe-mac.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked --features finestra
+      - name: Si apre e risponde
+        run: |
+          $env:TROUPE_CARTELLA = "$env:RUNNER_TEMP\film"; $env:TROUPE_PORTA = "8790"
+          Copy-Item target\release\troupe.exe target\Troupe.exe
+          $p = Start-Process target\Troupe.exe -PassThru
+          Start-Sleep 12
+          curl.exe -fsS --retry 10 --retry-connrefused --retry-delay 1 http://localhost:8790/api/progetti
+          if ($LASTEXITCODE) { exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$PWD\target\finestra.png")
+          $p.Refresh()
+          if ($p.HasExited -or $p.MainWindowTitle -ne "Troupe") { throw "La finestra non c'è: '$($p.MainWindowTitle)'" }
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(10000)) { throw "Non si chiude" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prova-windows
+          path: troupe-rs/target/finestra.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Troupe-windows
+          path: troupe-rs/target/Troupe.exe
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --locked
+
+  pubblica:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Troupe-*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" Troupe-mac.dmg Troupe.exe --repo "$GITHUB_REPOSITORY" --title "Troupe ${GITHUB_REF_NAME#v}" --notes "Per Mac scarica Troupe-mac.dmg, per Windows Troupe.exe. Come si apre la prima volta è scritto nel README."
+        env:
+          GH_TOKEN: ${{ github.token }}
