@@ -119,6 +119,7 @@ jobs:
         with:
           pattern: Troupe-*
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" Troupe-* Troupe.exe --repo "$GITHUB_REPOSITORY" --title "Troupe ${GITHUB_REF_NAME#v}" --notes "Mac: Troupe-mac.dmg. Windows: Troupe.exe. Linux: Troupe-linux-x64.tar.gz, or arm64 for ARM computers. The README explains how to open it the first time."
+      - run: |
+          gh release create "$GITHUB_REF_NAME" Troupe-* Troupe.exe --repo "$GITHUB_REPOSITORY" --title "Troupe ${GITHUB_REF_NAME#v}" --notes "Mac: Troupe-mac.dmg. Windows: Troupe.exe. Linux: Troupe-linux-x64.tar.gz, or arm64 for ARM computers. The README explains how to open it the first time."
         env:
           GH_TOKEN: ${{ github.token }}
